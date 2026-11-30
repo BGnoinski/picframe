@@ -629,6 +629,33 @@ restarts the current playlist from the beginning with a single command
 *   **Reshuffle now** while shuffle is on — rebuilds a fresh shuffled order
     and plays the first item.
 
+### Wi-Fi
+
+Settings > Http > Wi-Fi shows the frame's current connection and can join a
+Wi-Fi network: scan, pick a network, enter its password, and connect. The
+network is saved and used again after a reboot. The section and its
+endpoints (`/api/network/...`) are protected under both the `settings` and
+`site` Basic Auth scopes.
+
+*   Networking is changed through NetworkManager's `nmcli`, which Raspberry Pi
+    OS Bookworm and later use by default. On hosts without `nmcli` the
+    section reports that network management is unavailable.
+*   The user running Picframe needs NetworkManager permission to add and
+    activate connections. The default desktop user on Raspberry Pi OS
+    normally has it; if connecting fails with a permission error, run Picframe
+    as that user or grant the permission with a polkit rule.
+*   The password is passed to `nmcli` on its command line, so it is briefly
+    visible to other local users in the process list while connecting.
+*   If the browser reaches the frame over Wi-Fi, it may lose the connection
+    while the frame switches networks. Reconnect to the new network afterwards.
+
+For a frame that will be set up somewhere else, the simplest path is to enter
+the destination Wi-Fi in Raspberry Pi Imager when writing the SD card. For
+first-time setup with no known network, a captive-portal tool such as
+`comitup` can be installed at the OS level: it starts a temporary hotspot when
+no saved network is reachable and offers a setup page from a phone. It is
+independent of Picframe.
+
 ### Home Assistant / MQTT
 
 MQTT is optional. When `mqtt.use_mqtt` is enabled, the next-generation runtime

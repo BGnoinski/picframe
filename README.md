@@ -50,6 +50,7 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - FastAPI/Vue web UI with WebSocket live state
   - optional Home Assistant MQTT discovery and control
   - turn on/off display
+  - view the network connection and join a Wi-Fi network from Settings
   - next/prev/pause image
   - shuffle play (random, fewer repeats, age weighted)
   - toggle metadata overlays

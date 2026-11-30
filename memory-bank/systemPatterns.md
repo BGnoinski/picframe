@@ -111,6 +111,11 @@
 - Differential sync publishes `FileChangeEvent` directly; `MediaIndexerService` decides whether each file needs metadata extraction.
 - Monitor directory changes go through `IMediaMonitor.set_directories()` rather than direct mutable adapter state.
 
+## Network Management
+- Network status and Wi-Fi changes go through the `INetworkManager` HAL port. `NmcliNetworkManager` runs `nmcli` in terse mode and must unescape `\:`/`\\` in field values; `MockNetworkManager` covers hosts without `nmcli`.
+- Scan results are collapsed to one entry per SSID (strongest access point) and hidden SSIDs are omitted. Failures surface as `NetworkError` carrying `nmcli`'s message.
+- `/api/network` endpoints are auth-protected under both `settings` and `site` scopes and run `nmcli` in a worker thread so long scans and connection attempts do not block the event loop.
+
 ## Hardware Inputs
 - `HardwareInputService` translates HAL input events to payload-free `CommandEvent`s and reloads mappings after `hardware_inputs` config changes.
 - `IHardwareInput.configure()` is the HAL boundary for runtime GPIO mapping updates; Raspberry Pi GPIO details stay in the infrastructure adapter.
