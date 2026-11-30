@@ -285,6 +285,7 @@ def run_picframe(
         system_manager=hal_adapters.system_manager,
         overlay_controller=overlay_controller,
         media_ingest_service=media_ingest_service,
+        network_manager=hal_adapters.network_manager,
     )
     web_server = WebServer(app, port=port)
 

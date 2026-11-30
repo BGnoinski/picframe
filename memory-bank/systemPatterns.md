@@ -122,6 +122,11 @@
 - It publishes only when the scheduled state changes (edge-triggered), so manual display toggles from Remote, MQTT, or GPIO hold until the next scheduled switch. Enabling the schedule (including at startup) applies the current scheduled state once.
 - Times are local `HH:MM` strings in `viewer.display_on_time`/`viewer.display_off_time`, re-read on every check so Settings changes apply without a restart.
 
+## Network Management
+- Network status and Wi-Fi changes go through the `INetworkManager` HAL port. `NmcliNetworkManager` runs `nmcli` in terse mode and must unescape `\:`/`\\` in field values; `MockNetworkManager` covers hosts without `nmcli`.
+- Scan results are collapsed to one entry per SSID (strongest access point) and hidden SSIDs are omitted. Failures surface as `NetworkError` carrying `nmcli`'s message.
+- `/api/network` endpoints are auth-protected under both `settings` and `site` scopes and run `nmcli` in a worker thread so long scans and connection attempts do not block the event loop.
+
 ## Hardware Inputs
 - `HardwareInputService` translates HAL input events to payload-free `CommandEvent`s and reloads mappings after `hardware_inputs` config changes.
 - `IHardwareInput.configure()` is the HAL boundary for runtime GPIO mapping updates; Raspberry Pi GPIO details stay in the infrastructure adapter.

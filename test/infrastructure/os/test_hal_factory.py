@@ -10,6 +10,7 @@ from picframe.infrastructure.os.hal_factory import HALFactory
 from picframe.infrastructure.os.mock_adapters import (
     MockDisplayPower,
     MockHardwareInput,
+    MockNetworkManager,
     MockSystemManager,
     MockThermalSensor,
     MockWakeInputListener,
@@ -26,6 +27,25 @@ def test_hal_factory_darwin() -> None:
         assert isinstance(adapters.system_manager, MockSystemManager)
         assert isinstance(adapters.wake_input, MockWakeInputListener)
         assert isinstance(adapters.thermal_sensor, MockThermalSensor)
+        assert isinstance(adapters.network_manager, MockNetworkManager)
+
+
+@patch("picframe.infrastructure.os.hal_factory.NmcliNetworkManager.is_available", return_value=True)
+def test_hal_factory_linux_injects_nmcli_network_manager(mock_available: Any) -> None:
+    """Test that the HAL factory injects the nmcli network manager on Linux."""
+    from picframe.infrastructure.os.nmcli_network_manager import NmcliNetworkManager
+
+    with patch.object(sys, "platform", "linux"):
+        assert isinstance(HALFactory._create_network_manager(), NmcliNetworkManager)
+
+
+@patch(
+    "picframe.infrastructure.os.hal_factory.NmcliNetworkManager.is_available", return_value=False
+)
+def test_hal_factory_linux_falls_back_to_mock_network_manager(mock_available: Any) -> None:
+    """Test that the HAL factory falls back to the mock network manager without nmcli."""
+    with patch.object(sys, "platform", "linux"):
+        assert isinstance(HALFactory._create_network_manager(), MockNetworkManager)
 
 
 def test_hal_factory_win32() -> None:

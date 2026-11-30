@@ -25,6 +25,7 @@ import ShaderPicker from '../components/settings/ShaderPicker.vue'
 import SortRulesEditor from '../components/settings/SortRulesEditor.vue'
 import ToggleSwitch from '../components/settings/ToggleSwitch.vue'
 import TokenListEditor from '../components/settings/TokenListEditor.vue'
+import WifiSettingsSection from '../components/settings/WifiSettingsSection.vue'
 import ActionBar from '../components/ui/ActionBar.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -1690,6 +1691,7 @@ function setBackgroundColor(event: Event) {
             >
               {{ t('config.http._title') }}
             </h2>
+            <WifiSettingsSection />
             <SettingsSection
               id="settings-http-access"
               :title="t('settings.domain.httpAccess')"

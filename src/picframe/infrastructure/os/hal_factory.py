@@ -16,6 +16,7 @@ from picframe.core.events.interfaces import IEventPublisher
 from picframe.core.ports import (
     IDisplayPower,
     IHardwareInput,
+    INetworkManager,
     ISystemManager,
     IThermalSensor,
     IWakeInputListener,
@@ -25,10 +26,12 @@ from picframe.infrastructure.os.linux_thermal_sensor import LinuxThermalSensor
 from picframe.infrastructure.os.mock_adapters import (
     MockDisplayPower,
     MockHardwareInput,
+    MockNetworkManager,
     MockSystemManager,
     MockThermalSensor,
     MockWakeInputListener,
 )
+from picframe.infrastructure.os.nmcli_network_manager import NmcliNetworkManager
 from picframe.infrastructure.os.wayland_power import WaylandDisplayPower
 
 logger = logging.getLogger(__name__)
@@ -45,6 +48,7 @@ class HALAdapters:
     system_manager: ISystemManager
     wake_input: IWakeInputListener | None = None
     thermal_sensor: IThermalSensor | None = None
+    network_manager: INetworkManager | None = None
 
 
 class HALFactory:
@@ -100,6 +104,15 @@ class HALFactory:
         return MockThermalSensor()
 
     @staticmethod
+    def _create_network_manager() -> INetworkManager:
+        """Pick a network manager: nmcli on Linux when installed, mock otherwise."""
+        if sys.platform.startswith("linux") and NmcliNetworkManager.is_available():
+            logger.info("HALFactory: nmcli found. Injecting NmcliNetworkManager.")
+            return NmcliNetworkManager()
+        logger.info("HALFactory: nmcli not found. Injecting MockNetworkManager.")
+        return MockNetworkManager()
+
+    @staticmethod
     def create_adapters(
         display_output: str = "HDMI-A-1",
         hardware_input_config: dict[str, dict[str, Any]] | None = None,
@@ -131,6 +144,7 @@ class HALFactory:
                 system_manager=MockSystemManager(),
                 wake_input=MockWakeInputListener(),
                 thermal_sensor=MockThermalSensor(),
+                network_manager=MockNetworkManager(),
             )
 
         # Linux environment detection
@@ -158,6 +172,7 @@ class HALFactory:
                 system_manager=LinuxSystemManager(),
                 wake_input=MockWakeInputListener(),
                 thermal_sensor=HALFactory._create_thermal_sensor(),
+                network_manager=HALFactory._create_network_manager(),
             )
 
         # Determine Display Power Adapter
@@ -194,4 +209,5 @@ class HALFactory:
             system_manager=LinuxSystemManager(),
             wake_input=HALFactory._create_wake_input_listener(),
             thermal_sensor=HALFactory._create_thermal_sensor(),
+            network_manager=HALFactory._create_network_manager(),
         )

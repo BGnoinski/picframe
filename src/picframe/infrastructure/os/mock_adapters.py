@@ -10,9 +10,12 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
+from picframe.core.exceptions import NetworkError
+from picframe.core.models.network import NetworkStatus, WifiNetwork
 from picframe.core.ports import (
     IDisplayPower,
     IHardwareInput,
+    INetworkManager,
     ISystemManager,
     IThermalSensor,
     IWakeInputListener,
@@ -170,6 +173,27 @@ class MockThermalSensor(IThermalSensor):
             float | None: The simulated temperature in degrees Celsius.
         """
         return self.celsius
+
+
+class MockNetworkManager(INetworkManager):
+    """Mock implementation of INetworkManager for hosts without nmcli."""
+
+    def __init__(self) -> None:
+        """Initialize the mock network manager."""
+        logger.info("MockNetworkManager initialized.")
+
+    def status(self) -> NetworkStatus:
+        """Report no managed network connection."""
+        return NetworkStatus(connected=False)
+
+    def scan_wifi(self) -> list[WifiNetwork]:
+        """Report no visible Wi-Fi networks."""
+        return []
+
+    def connect_wifi(self, ssid: str, password: str | None = None) -> None:
+        """Reject connection attempts on hosts without network management."""
+        logger.warning(f"MockNetworkManager: Cannot connect to '{ssid}' (simulated).")
+        raise NetworkError("Network management is not available on this host.")
 
 
 class MockSystemManager(ISystemManager):

@@ -9,6 +9,45 @@ logic remains decoupled from specific OS implementations (e.g., Wayland, X11, ma
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from picframe.core.models.network import NetworkStatus, WifiNetwork
+
+
+class INetworkManager(Protocol):
+    """
+    Interface for inspecting and changing the host network connection.
+    """
+
+    def status(self) -> NetworkStatus:
+        """
+        Report the active network connection.
+
+        Returns:
+            NetworkStatus: The current connection state.
+        """
+        ...
+
+    def scan_wifi(self) -> list[WifiNetwork]:
+        """
+        List Wi-Fi networks visible to the host.
+
+        Returns:
+            list[WifiNetwork]: One entry per SSID, strongest signal first.
+        """
+        ...
+
+    def connect_wifi(self, ssid: str, password: str | None = None) -> None:
+        """
+        Connect to a Wi-Fi network, creating a saved connection if needed.
+
+        Args:
+            ssid: The network name.
+            password: The network password, or None for open networks.
+
+        Raises:
+            NetworkError: If the connection could not be activated.
+        """
+        ...
+
 
 class IDisplayPower(Protocol):
     """
