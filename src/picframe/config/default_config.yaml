@@ -43,6 +43,12 @@ viewer:
   display_power: '0'
   # Wayland output name, for example HDMI-A-1 or HDMI-A-2.
   display_hdmi: HDMI-A-1
+  # Turn the display off and on at these local times (HH:MM). The schedule
+  # only switches at these times, so a manual display toggle holds until the
+  # next one. Equal times leave the display on.
+  display_schedule_enabled: false
+  display_on_time: '07:00'
+  display_off_time: '22:00'
   # Wayland is the supported target; SDL2 is the normal pi3d path.
   use_glx: false
   use_sdl2: true

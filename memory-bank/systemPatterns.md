@@ -117,6 +117,11 @@
 - `MediaIngestPlanner` reuses `PlaybackPolicy` (decoder availability assumed) and `RPI_HARDWARE_DECODE_LIMITS`, so ingest and playback agree on what each Pi model can play. HDR (HLG/PQ) and 10-bit sources are always transcoded to 8-bit SDR.
 - Transcodes run one at a time under `nice`; the worker waits for the CPU to cool below `model.ingest_pause_temperature` before a job and SIGSTOPs/SIGCONTs ffmpeg around the pause/resume thresholds during one. Temperature comes from the `IThermalSensor` HAL port.
 
+## Display Schedule
+- `DisplayScheduleService` never touches the HAL; it publishes `DISPLAY_OFF`/`DISPLAY_ON` `CommandEvent`s and leaves power changes and the playback pause to `DisplayPowerManager`.
+- It publishes only when the scheduled state changes (edge-triggered), so manual display toggles from Remote, MQTT, or GPIO hold until the next scheduled switch. Enabling the schedule (including at startup) applies the current scheduled state once.
+- Times are local `HH:MM` strings in `viewer.display_on_time`/`viewer.display_off_time`, re-read on every check so Settings changes apply without a restart.
+
 ## Hardware Inputs
 - `HardwareInputService` translates HAL input events to payload-free `CommandEvent`s and reloads mappings after `hardware_inputs` config changes.
 - `IHardwareInput.configure()` is the HAL boundary for runtime GPIO mapping updates; Raspberry Pi GPIO details stay in the infrastructure adapter.
