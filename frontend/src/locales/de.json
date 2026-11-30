@@ -520,7 +520,7 @@
       "notConnected": "Mit keinem Netzwerk verbunden.",
       "connectedTo": "Verbunden mit {name} ({type}).",
       "unknownNetwork": "einem unbenannten Netzwerk",
-      "unavailable": "Kein nutzbares WLAN-Geraet gefunden, oder die Netzwerkverwaltung ist auf diesem System nicht verfuegbar.",
+      "unavailable": "Kein nutzbares WLAN-Gerät gefunden, oder die Netzwerkverwaltung ist auf diesem System nicht verfügbar.",
       "scan": "Nach Netzwerken suchen",
       "scanning": "Suche...",
       "inUse": "Verbunden",
