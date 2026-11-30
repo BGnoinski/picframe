@@ -175,6 +175,8 @@
     "hint": "Videos are converted in the background when needed, which can take several minutes.",
     "jobsTitle": "Recent uploads",
     "empty": "No uploads yet.",
+    "authRequired": "Uploading needs the web UI password. Sign in once and the browser remembers it.",
+    "authenticate": "Sign in",
     "states": {
       "queued": "Waiting",
       "processing": "Processing",
@@ -624,6 +626,7 @@
       "ingest_enabled": "default=False, Watch ingest_dir and the Upload page for new photos and videos and move them into the library.",
       "ingest_dir": "default=~/.picframe/incoming, Incoming directory. Files copied or uploaded here are picked up once they finish copying.",
       "ingest_subdir": "default=uploads, Subdirectory of pic_dir that ingested files are moved into. Leave empty to use pic_dir itself.",
+      "ingest_upload_auth": "default=False, Ask for the web UI password on the Upload page. Needs password protection for Settings (Http tab); the whole-site setting always protects uploads.",
       "ingest_failed_dir": "default=~/.picframe/ingest-failed, Files that cannot be used are moved here instead of being deleted.",
       "ingest_max_resolution": "default=1920x1080, Upper bound for converted video. Output also stays within this board's hardware decode limit.",
       "ingest_pause_temperature": "default=75.0, CPU temperature in degrees Celsius at which video conversion pauses.",

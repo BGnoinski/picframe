@@ -548,3 +548,11 @@ def test_is_enabled_reads_config(mock_config_repo: MagicMock) -> None:
 
     assert service.is_enabled() is False
     mock_config_repo.get_app_config_bool.assert_called_with("model.ingest_enabled", False)
+
+
+def test_is_upload_auth_required_reads_config(mock_config_repo: MagicMock) -> None:
+    service = make_service(mock_config_repo)
+    mock_config_repo.get_app_config_bool.return_value = True
+
+    assert service.is_upload_auth_required() is True
+    mock_config_repo.get_app_config_bool.assert_called_with("model.ingest_upload_auth", False)

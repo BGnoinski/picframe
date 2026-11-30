@@ -1436,6 +1436,12 @@ function setBackgroundColor(event: Event) {
                 />
               </FieldRow>
               <FieldRow
+                :label="formatLabel('ingest_upload_auth')"
+                :help="sectionHelp('model', 'ingest_upload_auth')"
+              >
+                <ToggleSwitch v-model="localConfig.model.ingest_upload_auth" />
+              </FieldRow>
+              <FieldRow
                 :label="formatLabel('ingest_failed_dir')"
                 :help="sectionHelp('model', 'ingest_failed_dir')"
               >

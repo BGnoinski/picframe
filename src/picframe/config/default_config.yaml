@@ -159,6 +159,9 @@ model:
   # Files that cannot be used are moved here instead of being deleted.
   ingest_failed_dir: ~/.picframe/ingest-failed
   ingest_subdir: uploads
+  # Require the web UI password for the Upload page when password protection
+  # covers Settings. Has no effect when password protection is off.
+  ingest_upload_auth: false
   # Upper bound for transcoded output, kept within the hardware decode limit.
   ingest_max_resolution: 1920x1080
   # Transcoding pauses at the pause temperature (degrees Celsius) and resumes

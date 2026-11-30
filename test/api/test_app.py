@@ -2715,13 +2715,18 @@ def test_websocket_state_dispatches_restart_playlist_command() -> None:
     ), f"expected RESTART_PLAYLIST command, got {published!r}"
 
 
-def _ingest_service(tmp_path: Path, enabled: bool = True) -> MediaIngestService:
+def _ingest_service(
+    tmp_path: Path, enabled: bool = True, upload_auth: bool = False
+) -> MediaIngestService:
     values = {
         "model.ingest_dir": str(tmp_path / "incoming"),
         "model.pic_dir": str(tmp_path / "Pictures"),
     }
+    flags = {"model.ingest_enabled": enabled, "model.ingest_upload_auth": upload_auth}
     config_repository = MagicMock()
-    config_repository.get_app_config_bool.return_value = enabled
+    config_repository.get_app_config_bool.side_effect = lambda key, default=False: flags.get(
+        key, default
+    )
     config_repository.get_app_config.side_effect = lambda key, default=None: values.get(
         key, default
     )
@@ -2939,3 +2944,59 @@ def test_basic_auth_settings_scope_protects_network_routes(tmp_path: Path) -> No
     assert client.get("/api/network/wifi").status_code == 401
     assert client.post("/api/network/wifi/connect", json={"ssid": "Home"}).status_code == 401
     assert client.get("/api/network/status", headers=basic_auth()).status_code == 200
+
+
+def _ingest_auth_client(tmp_path: Path, scope: str, upload_auth: bool) -> "ASGITestClient":
+    base_dir = tmp_path / "picframe"
+    html_dir = base_dir / "html"
+    html_dir.mkdir(parents=True)
+    (html_dir / "index.html").write_text("<h1>Index</h1>")
+    resource_paths = ResourcePaths.from_base_dir(base_dir)
+    app = create_app(
+        cors_allowed_origins=["*"],
+        html_dir=str(html_dir),
+        resource_paths=resource_paths,
+        auth_store=BasicAuthStore(resource_paths),
+        media_ingest_service=_ingest_service(tmp_path, upload_auth=upload_auth),
+    )
+    client = ASGITestClient(app)
+    response = client.put(
+        "/api/auth/config",
+        json={"scope": scope, "username": "admin", "password": "secret"},
+    )
+    assert response.status_code == 200
+    return client
+
+
+def test_ingest_routes_are_public_under_settings_scope_by_default(tmp_path: Path) -> None:
+    client = _ingest_auth_client(tmp_path, "settings", upload_auth=False)
+
+    assert client.get("/upload").status_code == 200
+    assert client.get("/api/ingest/jobs").status_code == 200
+    response = client.post("/api/ingest/upload", files=[("files", ("a.jpg", b"x", "image/jpeg"))])
+    assert response.status_code == 200
+
+
+def test_ingest_routes_require_auth_when_upload_auth_enabled(tmp_path: Path) -> None:
+    client = _ingest_auth_client(tmp_path, "settings", upload_auth=True)
+    files = [("files", ("a.jpg", b"x", "image/jpeg"))]
+
+    assert client.get("/upload").status_code == 401
+    assert client.get("/api/ingest/jobs").status_code == 401
+    assert client.post("/api/ingest/upload", files=files).status_code == 401
+    assert not (tmp_path / "incoming").exists()
+
+    assert client.get("/upload", headers=basic_auth()).status_code == 200
+    assert client.get("/api/ingest/jobs", headers=basic_auth()).status_code == 200
+    response = client.post("/api/ingest/upload", headers=basic_auth(), files=files)
+    assert response.status_code == 200
+    assert (tmp_path / "incoming" / "a.jpg").read_bytes() == b"x"
+    assert client.get("/api/workflow-config").status_code == 200
+    assert client.options("/api/ingest/upload").status_code != 401
+
+
+def test_ingest_upload_auth_has_no_effect_without_password_protection(tmp_path: Path) -> None:
+    client = _ingest_auth_client(tmp_path, "none", upload_auth=True)
+
+    assert client.get("/upload").status_code == 200
+    assert client.get("/api/ingest/jobs").status_code == 200

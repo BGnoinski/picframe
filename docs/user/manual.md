@@ -661,8 +661,12 @@ opens the camera roll. Uploads are streamed into `model.ingest_dir` and the page
 then shows each file's state: waiting, processing, paused while the CPU is
 hot, done, or failed with the reason. The page and its endpoints
 (`POST /api/ingest/upload`, `GET /api/ingest/jobs`) follow the Basic Auth scope
-like Remote: open under the `settings` scope and protected under `site`. The
-ingest settings are under Settings > Model > Uploads and media ingest.
+like Remote: open under the `settings` scope and protected under `site`. To
+require the password for uploads while keeping Remote open, use the `settings`
+scope and turn on `model.ingest_upload_auth`; the page then shows a sign-in
+button that opens the browser's password prompt. With the `none` scope there is
+no password, so the option has no effect. The ingest settings are under
+Settings > Model > Uploads and media ingest.
 
 Transcoding runs one file at a time at low priority using `ffmpeg`, which the
 installer already provides. On a Raspberry Pi it is CPU-bound: expect several
