@@ -324,6 +324,7 @@ class ModelConfig(BaseModel):
     ingest_dir: str = "~/.picframe/incoming"
     ingest_failed_dir: str = "~/.picframe/ingest-failed"
     ingest_subdir: str = "uploads"
+    ingest_upload_auth: bool = False
     ingest_max_resolution: str = "1920x1080"
     ingest_pause_temperature: float = 75.0
     ingest_resume_temperature: float = 65.0

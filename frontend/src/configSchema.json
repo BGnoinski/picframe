@@ -269,6 +269,9 @@
     "ingest_subdir": {
       "type": "string"
     },
+    "ingest_upload_auth": {
+      "type": "boolean"
+    },
     "ingest_max_resolution": {
       "type": "string"
     },

@@ -204,6 +204,10 @@ AUTH_PROTECTED_EXACT_PATHS = {
     # overlay plugin *list* (`/api/overlay/plugins`) remains open.
     "/api/overlay/dock-layout",
 }
+# The Upload page and ingest API are public under the `settings` scope unless
+# `model.ingest_upload_auth` is set, so the frame owner decides whether anyone
+# on the local network may add photos and videos.
+AUTH_OPTIONAL_INGEST_PREFIXES = ("/upload", "/api/ingest")
 PUBLIC_WORKFLOW_KEYS = {
     "model": {
         "shuffle",
@@ -282,6 +286,12 @@ def _requires_basic_auth(path: str, method: str, scope: str) -> bool:
         return True
     return any(
         path == prefix or path.startswith(f"{prefix}/") for prefix in AUTH_PROTECTED_API_PREFIXES
+    )
+
+
+def _is_ingest_path(path: str) -> bool:
+    return any(
+        path == prefix or path.startswith(f"{prefix}/") for prefix in AUTH_OPTIONAL_INGEST_PREFIXES
     )
 
 
@@ -1190,7 +1200,16 @@ def create_app(
         call_next: Any,
     ) -> Response:
         auth_settings = auth_store.load()
-        if _requires_basic_auth(request.url.path, request.method, auth_settings.scope):
+        requires_auth = _requires_basic_auth(request.url.path, request.method, auth_settings.scope)
+        if (
+            not requires_auth
+            and auth_settings.scope == "settings"
+            and media_ingest_service is not None
+            and request.method.upper() != "OPTIONS"
+            and _is_ingest_path(request.url.path)
+        ):
+            requires_auth = media_ingest_service.is_upload_auth_required()
+        if requires_auth:
             if not auth_store.verify_request_credentials(
                 request.headers.get("authorization"),
                 request.cookies.get(AUTH_COOKIE_NAME),

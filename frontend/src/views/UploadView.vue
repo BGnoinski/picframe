@@ -22,6 +22,7 @@ const apiBase = import.meta.env.DEV ? `http://${window.location.hostname}:9000/a
 const POLL_INTERVAL_MS = 3000
 
 const enabled = ref(true)
+const authRequired = ref(false)
 const jobs = ref<IngestJob[]>([])
 const uploading = ref(false)
 const progress = ref(0)
@@ -43,11 +44,20 @@ const sortedJobs = computed(() => [...jobs.value].reverse())
 async function loadJobs() {
   try {
     const response = await axios.get(`${apiBase}/ingest/jobs`)
+    authRequired.value = false
     enabled.value = Boolean(response.data.enabled)
     jobs.value = response.data.jobs || []
   } catch (error) {
     console.error('Failed to load ingest jobs:', error)
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      authRequired.value = true
+    }
   }
+}
+
+function openUploadAuth() {
+  const path = import.meta.env.DEV ? `http://${window.location.hostname}:9000/upload` : '/upload'
+  window.location.assign(path)
 }
 
 function chooseFiles() {
@@ -79,7 +89,11 @@ async function uploadFiles(event: Event) {
     uploadMessage.value = t('upload.uploaded', { count: response.data.files.length })
     await loadJobs()
   } catch (error) {
-    uploadError.value = getApiErrorMessage(error, t('upload.failed'))
+    if (axios.isAxiosError(error) && error.response?.status === 401) {
+      authRequired.value = true
+    } else {
+      uploadError.value = getApiErrorMessage(error, t('upload.failed'))
+    }
   } finally {
     uploading.value = false
     input.value = ''
@@ -102,6 +116,17 @@ onBeforeUnmount(() => {
 
     <StatusBanner v-if="!enabled" tone="warning" :message="t('upload.disabled')" />
 
+    <Panel v-if="authRequired" padded>
+      <p class="text-sm text-gray-700 dark:text-gray-300">{{ t('upload.authRequired') }}</p>
+      <button
+        type="button"
+        class="mt-3 rounded-md bg-indigo-600 px-3 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
+        @click="openUploadAuth"
+      >
+        {{ t('upload.authenticate') }}
+      </button>
+    </Panel>
+
     <Panel padded>
       <input
         ref="fileInput"
@@ -109,13 +134,13 @@ onBeforeUnmount(() => {
         class="hidden"
         accept="image/*,video/*"
         multiple
-        :disabled="!enabled || uploading"
+        :disabled="!enabled || authRequired || uploading"
         @change="uploadFiles"
       />
       <button
         type="button"
         class="inline-flex w-full items-center justify-center rounded-lg bg-blue-600 px-4 py-4 text-base font-semibold text-white shadow-sm hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
-        :disabled="!enabled || uploading"
+        :disabled="!enabled || authRequired || uploading"
         @click="chooseFiles"
       >
         <ArrowUpTrayIcon class="mr-2 h-5 w-5" />

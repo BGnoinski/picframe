@@ -313,6 +313,15 @@ class MediaIngestService:
         """
         return self._config_repo.get_app_config_bool("model.ingest_enabled", False)
 
+    def is_upload_auth_required(self) -> bool:
+        """
+        Check whether uploads require the web UI password.
+
+        Returns:
+            bool: True if ``model.ingest_upload_auth`` is set.
+        """
+        return self._config_repo.get_app_config_bool("model.ingest_upload_auth", False)
+
     def reserve_upload_path(self, filename: str) -> str:
         """
         Reserve a hidden staging path in the incoming directory for an upload.
