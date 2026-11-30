@@ -11,6 +11,7 @@ from picframe.infrastructure.os.mock_adapters import (
     MockDisplayPower,
     MockHardwareInput,
     MockSystemManager,
+    MockThermalSensor,
     MockWakeInputListener,
 )
 
@@ -24,6 +25,7 @@ def test_hal_factory_darwin() -> None:
         assert isinstance(adapters.hardware_input, MockHardwareInput)
         assert isinstance(adapters.system_manager, MockSystemManager)
         assert isinstance(adapters.wake_input, MockWakeInputListener)
+        assert isinstance(adapters.thermal_sensor, MockThermalSensor)
 
 
 def test_hal_factory_win32() -> None:
@@ -35,6 +37,23 @@ def test_hal_factory_win32() -> None:
         assert isinstance(adapters.hardware_input, MockHardwareInput)
         assert isinstance(adapters.system_manager, MockSystemManager)
         assert isinstance(adapters.wake_input, MockWakeInputListener)
+        assert isinstance(adapters.thermal_sensor, MockThermalSensor)
+
+
+@patch("picframe.infrastructure.os.hal_factory.LinuxThermalSensor.is_available", return_value=True)
+def test_hal_factory_linux_injects_thermal_sensor_when_zone_readable(mock_available: Any) -> None:
+    """Test that the HAL factory injects the sysfs thermal sensor on Linux."""
+    from picframe.infrastructure.os.linux_thermal_sensor import LinuxThermalSensor
+
+    with patch.object(sys, "platform", "linux"):
+        assert isinstance(HALFactory._create_thermal_sensor(), LinuxThermalSensor)
+
+
+@patch("picframe.infrastructure.os.hal_factory.LinuxThermalSensor.is_available", return_value=False)
+def test_hal_factory_linux_falls_back_to_mock_thermal_sensor(mock_available: Any) -> None:
+    """Test that the HAL factory falls back to the mock sensor without thermal zones."""
+    with patch.object(sys, "platform", "linux"):
+        assert isinstance(HALFactory._create_thermal_sensor(), MockThermalSensor)
 
 
 @patch("picframe.infrastructure.os.hal_factory.HALFactory._is_raspberry_pi", return_value=True)

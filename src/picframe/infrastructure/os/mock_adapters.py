@@ -10,7 +10,13 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from picframe.core.ports import IDisplayPower, IHardwareInput, ISystemManager, IWakeInputListener
+from picframe.core.ports import (
+    IDisplayPower,
+    IHardwareInput,
+    ISystemManager,
+    IThermalSensor,
+    IWakeInputListener,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -141,6 +147,29 @@ class MockWakeInputListener(IWakeInputListener):
             logger.warning("MockWakeInputListener: Cannot simulate, monitoring stopped.")
         else:
             logger.warning("MockWakeInputListener: Cannot simulate, no callback registered.")
+
+
+class MockThermalSensor(IThermalSensor):
+    """Mock implementation of IThermalSensor."""
+
+    def __init__(self, celsius: float | None = None) -> None:
+        """
+        Initialize the mock thermal sensor.
+
+        Args:
+            celsius: The simulated temperature, or None to report no sensor.
+        """
+        self.celsius = celsius
+        logger.info("MockThermalSensor initialized.")
+
+    def read_celsius(self) -> float | None:
+        """
+        Read the simulated CPU temperature.
+
+        Returns:
+            float | None: The simulated temperature in degrees Celsius.
+        """
+        return self.celsius
 
 
 class MockSystemManager(ISystemManager):
