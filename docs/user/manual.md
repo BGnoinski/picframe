@@ -629,6 +629,39 @@ restarts the current playlist from the beginning with a single command
 *   **Reshuffle now** while shuffle is on — rebuilds a fresh shuffled order
     and plays the first item.
 
+### Media Ingest
+
+Media ingest moves new files into the library without copying them into
+`model.pic_dir` by hand. It is off by default; set `model.ingest_enabled` to
+`true` to start it.
+
+*   Copy photos and videos into `model.ingest_dir` (default
+    `~/.picframe/incoming`). A file is picked up once its size stops changing,
+    so slow copies and uploads are not processed half-written. Hidden files and
+    `*.part` files are ignored.
+*   Photos with an extension in `model.image_extensions` (including HEIC) are
+    moved into `pic_dir/<model.ingest_subdir>` (default `uploads`) unchanged.
+*   Videos are checked against the same per-model hardware decode limits the
+    video player uses. Videos that already play through the hardware path, or
+    fit the software decode limit (`viewer.max_software_decode_resolution`),
+    are moved unchanged. Everything else is transcoded with ffmpeg first:
+    HEVC on boards that hardware decode it (Pi 4 and Pi 5), otherwise H.264,
+    scaled to fit the board's decode limit and `model.ingest_max_resolution`
+    (default `1920x1080`), in an MP4 container.
+*   HDR (HLG/PQ) and 10-bit video, which is what recent phones record by
+    default, is always transcoded to 8-bit SDR so it presents correctly.
+    Rotation, creation time, and location metadata are kept.
+*   Files that cannot be used are moved to `model.ingest_failed_dir` (default
+    `~/.picframe/ingest-failed`) instead of being deleted, and the reason is
+    logged.
+
+Transcoding runs one file at a time at low priority using `ffmpeg`, which the
+installer already provides. On a Raspberry Pi it is CPU-bound: expect several
+minutes per minute of video. Before each job the worker waits until the CPU is below
+`model.ingest_pause_temperature` (default `75.0` degrees Celsius); during a job
+ffmpeg is paused at that temperature and resumed once the CPU cools to
+`model.ingest_resume_temperature` (default `65.0`).
+
 ### Home Assistant / MQTT
 
 MQTT is optional. When `mqtt.use_mqtt` is enabled, the next-generation runtime
@@ -840,6 +873,27 @@ next-gen code. The core layer defines the media-monitor port and consumes
     files; the indexer decides whether each file is new, changed, restored, or
     unchanged.
 *   Runtime wiring belongs in the composition root (`main.py`).
+
+### Developer Architecture: Media Ingest
+
+`MediaIngestService` (`core/services/media_ingest.py`) is a background worker
+that polls `model.ingest_dir`, decides what to do with each finished file, and
+publishes it into the library. It never writes into `pic_dir` directly: output
+goes to a hidden `.part` file in the destination directory and is renamed into
+place, so the media monitor only ever sees complete files.
+
+*   `MediaIngestPlanner` maps ffprobe output onto `VideoStreamFacts` and asks
+    `PlaybackPolicy` for a decision, with decoder availability assumed. A
+    `skip` decision, HDR, or a high bit depth means transcode; anything else
+    is moved unchanged. The transcode target comes from
+    `RPI_HARDWARE_DECODE_LIMITS`, so ingest and playback share one per-model
+    envelope.
+*   `core/utils/video_transcoder.py` builds the ffmpeg command. It keeps the
+    coded orientation (`-noautorotate`) so portrait video stays within the
+    landscape decode limit, carries rotation as metadata, and never upscales.
+*   CPU temperature comes from the `IThermalSensor` HAL port.
+    `LinuxThermalSensor` reads `/sys/class/thermal`; `MockThermalSensor` covers
+    non-Linux hosts and tests.
 
 ### Developer Architecture: MQTT And Legacy Runtime Cleanup
 

@@ -111,6 +111,12 @@
 - Differential sync publishes `FileChangeEvent` directly; `MediaIndexerService` decides whether each file needs metadata extraction.
 - Monitor directory changes go through `IMediaMonitor.set_directories()` rather than direct mutable adapter state.
 
+## Media Ingest
+- `MediaIngestService` polls `model.ingest_dir` and treats a file as complete once its size is unchanged between scans; hidden and `.part` files are ignored.
+- Publishing is atomic from the media monitor's point of view: output is written or moved to a hidden `.part` file in `pic_dir/<model.ingest_subdir>` and renamed into place. Unusable files move to `model.ingest_failed_dir`; nothing is deleted on failure.
+- `MediaIngestPlanner` reuses `PlaybackPolicy` (decoder availability assumed) and `RPI_HARDWARE_DECODE_LIMITS`, so ingest and playback agree on what each Pi model can play. HDR (HLG/PQ) and 10-bit sources are always transcoded to 8-bit SDR.
+- Transcodes run one at a time under `nice`; the worker waits for the CPU to cool below `model.ingest_pause_temperature` before a job and SIGSTOPs/SIGCONTs ffmpeg around the pause/resume thresholds during one. Temperature comes from the `IThermalSensor` HAL port.
+
 ## Hardware Inputs
 - `HardwareInputService` translates HAL input events to payload-free `CommandEvent`s and reloads mappings after `hardware_inputs` config changes.
 - `IHardwareInput.configure()` is the HAL boundary for runtime GPIO mapping updates; Raspberry Pi GPIO details stay in the infrastructure adapter.
