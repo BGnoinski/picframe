@@ -43,9 +43,10 @@
   withdrawn) so any touch/keyboard/mouse event wakes it.
 - Plugins are stateless HTML widgets under `src/picframe/overlay_plugins/`
   (package data) copied to `~/.picframe/overlay-plugins/` on `picframe init`.
-  Four built-ins ship: Clock (`clock`), Photo Info (`meta`), Photo Caption
-  (`text`), and Weather (`weather`). Active plugin(s) receive media state via a
+  Five built-ins ship: Clock (`clock`), Photo Info (`meta`), Photo Caption
+  (`text`), Weather (`weather`), and Wi-Fi (`wifi`). Active plugin(s) receive media state via a
   `picframe:media` postMessage; default-enable logic lives in `api/models.py`.
+- The `wifi` plugin is the only plugin with a request channel back to the main process: `picframe:network` postMessage -> shell (checks the source iframe) -> `__network` bridge action -> `NetworkRequestEvent` -> `WebKitOverlayRenderer` runs it against `INetworkManager` off the listener thread -> `NetworkResultCommand` -> `applyPluginData('wifi', 'network', ...)`.
 - #753 remains open to deprecate the legacy pi3d `ClockRenderer`/`TextRenderer`
   now that the WebKitGTK overlay ships Clock and Photo Caption plugins.
 

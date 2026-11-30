@@ -579,3 +579,57 @@ describe('OverlayShell — pause pins the dock (#783)', () => {
     expect(dockIdle()).toBe(false)
   })
 })
+
+describe('OverlayShell - Wi-Fi plugin network relay', () => {
+  function frameWindow(id: string): Window {
+    const frame = panel(id)?.querySelector('iframe')
+    expect(frame?.contentWindow).toBeTruthy()
+    return frame!.contentWindow!
+  }
+
+  function post(source: Window | null, data: unknown): void {
+    window.dispatchEvent(new MessageEvent('message', { data, source }))
+  }
+
+  function bootWifi(): ReturnType<typeof vi.fn> {
+    const send = vi.fn()
+    window.picframe!.send = send
+    applyConfig({
+      enabled: true,
+      enabled_plugins: ['wifi', 'other'],
+      visible_plugins: ['wifi', 'other'],
+      idle_hide_seconds: 0,
+      _plugins: [makePlugin('wifi'), makePlugin('other')]
+    })
+    send.mockClear()
+    return send
+  }
+
+  it('relays a request from the wifi plugin iframe to the worker', () => {
+    const send = bootWifi()
+    post(frameWindow('wifi'), {
+      type: 'picframe:network',
+      request_id: 'r1',
+      request: 'connect',
+      ssid: 'Home',
+      password: 'pw'
+    })
+    expect(send).toHaveBeenCalledWith({
+      action: '__network',
+      plugin: 'wifi',
+      request_id: 'r1',
+      request: 'connect',
+      ssid: 'Home',
+      password: 'pw'
+    })
+  })
+
+  it('ignores requests from other plugins, unknown windows and unknown requests', () => {
+    const send = bootWifi()
+    post(frameWindow('other'), { type: 'picframe:network', request_id: 'r1', request: 'scan' })
+    post(null, { type: 'picframe:network', request_id: 'r2', request: 'scan' })
+    post(frameWindow('wifi'), { type: 'picframe:network', request_id: 'r3', request: 'forget' })
+    post(frameWindow('wifi'), { type: 'picframe:other', request_id: 'r4', request: 'scan' })
+    expect(send).not.toHaveBeenCalled()
+  })
+})

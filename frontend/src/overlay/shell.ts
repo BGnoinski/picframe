@@ -24,6 +24,7 @@ import {
   registerApplyPlaybackState,
   registerApplyPluginData,
   sendAction,
+  sendNetworkRequest,
   setOnScreenPlugins,
   setVisiblePlugins
 } from './bridge'
@@ -31,6 +32,7 @@ import { Dock } from './dock'
 import { readEnv } from './env'
 import { InputRouter } from './input'
 import { StateClient } from './state-client'
+import type { NetworkRequest } from './bridge'
 import type {
   CurrentMedia,
   DisplayMode,
@@ -44,6 +46,9 @@ const DEFAULT_IDLE_HIDE_SECONDS = 5
 /** Dock fallback when `idle_hide_seconds` is 0 (content stays, dock still hides). */
 const DOCK_IDLE_FALLBACK_SECONDS = 5
 const PANEL_ID_PREFIX = 'pf-plugin-panel-'
+/** The only plugin allowed to send network requests through the bridge. */
+const WIFI_PLUGIN_ID = 'wifi'
+const NETWORK_REQUESTS: ReadonlyArray<NetworkRequest['request']> = ['status', 'scan', 'connect']
 
 export class OverlayShell {
   private readonly root: HTMLElement
@@ -178,6 +183,9 @@ export class OverlayShell {
     // also wake the shell — the dock sits above the veil and would otherwise
     // swallow pointermove without resetting the idle timer.
     this.root.addEventListener('pointermove', this.onMouseMove)
+    // The built-in Wi-Fi plugin posts network requests to the shell; they are
+    // relayed to the worker only when they come from that plugin's iframe.
+    window.addEventListener('message', this.onPluginMessage)
     registerApplyConfig(config => this.applyConfig(config))
     // The worker pushes current-media payloads over the IPC bridge (the reliable
     // path that replaces the cross-origin `/ws/state` WebSocket from `file://`).
@@ -211,6 +219,7 @@ export class OverlayShell {
 
   destroy(): void {
     this.root.removeEventListener('pointermove', this.onMouseMove)
+    window.removeEventListener('message', this.onPluginMessage)
     this.dock.destroy()
     this.router.detach()
     this.state?.stop()
@@ -459,6 +468,25 @@ export class OverlayShell {
         ids.push(panel.id.slice(PANEL_ID_PREFIX.length))
       })
     return ids
+  }
+
+  /**
+   * Relay a `picframe:network` request from the built-in Wi-Fi plugin iframe
+   * to the worker. Messages from any other window (other plugins, the shell
+   * itself) are ignored. Bound as an arrow-function property so
+   * `removeEventListener` in {@link destroy} can detach the exact same ref.
+   */
+  private readonly onPluginMessage = (e: MessageEvent): void => {
+    const data = e.data as Partial<NetworkRequest> & { type?: unknown }
+    if (!data || data.type !== 'picframe:network') return
+    if (this.dock.pluginIdForWindow(e.source) !== WIFI_PLUGIN_ID) return
+    if (!data.request || !NETWORK_REQUESTS.includes(data.request)) return
+    sendNetworkRequest(WIFI_PLUGIN_ID, {
+      request_id: String(data.request_id ?? ''),
+      request: data.request,
+      ssid: typeof data.ssid === 'string' ? data.ssid : '',
+      password: typeof data.password === 'string' ? data.password : ''
+    })
   }
 
   /**

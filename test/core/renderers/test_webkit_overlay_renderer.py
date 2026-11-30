@@ -1,5 +1,6 @@
 """Tests for the WebKitOverlayRenderer IPC client (mocked worker + probe)."""
 
+import json
 import logging
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -21,7 +22,9 @@ from picframe.core.events.dto import (
     StateEvent,
     SystemErrorEvent,
 )
+from picframe.core.exceptions import NetworkError
 from picframe.core.models.media import DisplayItem, MediaItem, MediaType
+from picframe.core.models.network import NetworkStatus, WifiNetwork
 from picframe.core.models.overlay import PluginDescriptor
 from picframe.core.renderers import webkit_overlay_renderer as wor
 from picframe.core.renderers.overlay_ipc import (
@@ -35,6 +38,8 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_TOGGLE,
     InputEvent,
     MediaChangedCommand,
+    NetworkRequestEvent,
+    NetworkResultCommand,
     OnScreenPluginsChangedEvent,
     OverlayErrorEvent,
     PlaybackStateChangedCommand,
@@ -1059,3 +1064,123 @@ def test_display_power_on_guard_skips_concurrent_restart(
     # The in-flight flag must be left untouched by the skipped attempt.
     assert renderer._restarting is True
     renderer._restarting = False  # tidy up so the fixture's renderer is clean
+
+
+def _network_renderer(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    network_manager: Any,
+) -> WebKitOverlayRenderer:
+    return WebKitOverlayRenderer(
+        event_publisher=mock_publisher,
+        event_subscriber=mock_subscriber,
+        plugin_loader=plugin_loader,
+        html_dir=str(tmp_path),
+        plugin_dir=str(tmp_path),
+        network_manager=network_manager,
+    )
+
+
+def test_network_request_without_manager_reports_error(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, None)
+    result = renderer._handle_network_request(NetworkRequestEvent(request_id="r1", request="scan"))
+    assert result.ok is False
+    assert result.request_id == "r1"
+    assert "not available" in result.error
+
+
+def test_network_request_status_and_scan(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(
+        connected=True, connection="Home", device_type="wifi", wifi_available=True
+    )
+    manager.scan_wifi.return_value = [WifiNetwork(ssid="Home", signal=80, secured=True)]
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+
+    status = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r1", request="status")
+    )
+    scan = renderer._handle_network_request(NetworkRequestEvent(request_id="r2", request="scan"))
+
+    assert status == NetworkResultCommand(
+        request_id="r1",
+        request="status",
+        ok=True,
+        data={
+            "connected": True,
+            "connection": "Home",
+            "device_type": "wifi",
+            "wifi_available": True,
+        },
+    )
+    assert scan.ok is True
+    assert scan.data == [{"ssid": "Home", "signal": 80, "secured": True, "in_use": False}]
+
+
+def test_network_request_connect_returns_new_status(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(connected=True, connection="Home")
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+
+    result = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r1", request="connect", ssid="Home", password="secret")
+    )
+    open_result = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r2", request="connect", ssid="Cafe")
+    )
+
+    assert manager.connect_wifi.call_args_list[0].args == ("Home", "secret")
+    assert manager.connect_wifi.call_args_list[1].args == ("Cafe", None)
+    assert result.ok is True
+    assert open_result.ok is True
+    assert result.data["connection"] == "Home"
+
+
+def test_network_request_connect_failure_and_validation(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    manager = MagicMock()
+    manager.connect_wifi.side_effect = NetworkError("Secrets were required")
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+
+    with caplog.at_level(logging.INFO):
+        failed = renderer._handle_network_request(
+            NetworkRequestEvent(request_id="r1", request="connect", ssid="Home", password="pw123")
+        )
+    empty = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r2", request="connect", ssid="")
+    )
+    long_password = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r3", request="connect", ssid="Home", password="x" * 64)
+    )
+
+    assert failed.ok is False
+    assert failed.error == "Secrets were required"
+    assert "pw123" not in caplog.text
+    assert empty.ok is False
+    assert long_password.ok is False
+    assert manager.connect_wifi.call_count == 1
+
+
+def test_network_request_event_is_answered_over_ipc(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(connected=False)
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+    conn = MagicMock()
+    renderer._conn = conn
+    with patch.object(wor.threading, "Thread") as thread_cls:
+        thread_cls.side_effect = lambda target, **kwargs: MagicMock(start=target)
+        renderer._handle_event(NetworkRequestEvent(request_id="r1", request="status"))
+    sent = NetworkResultCommand.from_dict(json.loads(conn.send.call_args[0][0]))
+    assert sent.request_id == "r1"
+    assert sent.ok is True

@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+from dataclasses import asdict
 from multiprocessing.connection import Client, Connection
 from pathlib import Path
 from typing import Any
@@ -50,8 +51,10 @@ from picframe.core.events.dto import (
     SystemErrorEvent,
 )
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
+from picframe.core.exceptions import NetworkError
 from picframe.core.models.media import DisplayItem, MediaItem
 from picframe.core.models.overlay import PluginDescriptor
+from picframe.core.ports.hal import INetworkManager
 from picframe.core.ports.overlay import IOverlayController
 from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_DISPLAY_OFF,
@@ -62,8 +65,12 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
+    NETWORK_REQUEST_CONNECT,
+    NETWORK_REQUEST_SCAN,
     InputEvent,
     MediaChangedCommand,
+    NetworkRequestEvent,
+    NetworkResultCommand,
     OnScreenPluginsChangedEvent,
     OverlayErrorEvent,
     OverlayIpcMessage,
@@ -275,6 +282,7 @@ class WebKitOverlayRenderer(IOverlayController):
         ws_port: int = 9000,
         overlay_config: dict[str, Any] | None = None,
         time_fade: float = 2.0,
+        network_manager: INetworkManager | None = None,
     ) -> None:
         self._publisher = event_publisher
         self._subscriber = event_subscriber
@@ -290,6 +298,10 @@ class WebKitOverlayRenderer(IOverlayController):
         # ``RendererConfigUpdatedEvent`` so Appearance edits take effect without
         # a restart.
         self._time_fade = float(time_fade)
+        # Answers status/scan/connect requests from the built-in Wi-Fi plugin.
+        # ``None`` when the host has no network manager; requests then fail
+        # with a readable error instead of hanging the plugin.
+        self._network_manager = network_manager
 
         self._socket_path = f"/tmp/picframe_overlay_{os.getpid()}.sock"
         self._worker_process: subprocess.Popen[str] | None = None
@@ -543,6 +555,8 @@ class WebKitOverlayRenderer(IOverlayController):
                     payload={"overlay": {"visible_plugins": list(event.visible_plugins)}},
                 )
             )
+        elif isinstance(event, NetworkRequestEvent):
+            self._start_network_request(event)
         elif isinstance(event, OnScreenPluginsChangedEvent):
             # The on-screen (runtime) visibility of expanded plugins changed
             # (#766) — an auto-hide fade, wake, media_change re-arm, or toggle.
@@ -561,6 +575,58 @@ class WebKitOverlayRenderer(IOverlayController):
             self._publisher.publish(
                 OverlayVisibilityChangedEvent(on_screen_plugins=event.on_screen_plugins)
             )
+
+    def _start_network_request(self, event: NetworkRequestEvent) -> None:
+        """Answer a Wi-Fi plugin request on a short-lived thread.
+
+        A connect can take up to a minute, so it must not block the IPC
+        listener thread.
+        """
+        threading.Thread(
+            target=lambda: self._send_command(self._handle_network_request(event)),
+            name="OverlayNetworkRequest",
+            daemon=True,
+        ).start()
+
+    def _handle_network_request(self, event: NetworkRequestEvent) -> NetworkResultCommand:
+        """Run a Wi-Fi plugin request against the network manager.
+
+        ``connect`` answers with the status after connecting so the plugin can
+        show the new connection without a second request.
+        """
+        if self._network_manager is None:
+            return NetworkResultCommand(
+                request_id=event.request_id,
+                request=event.request,
+                ok=False,
+                error="Network management is not available on this host.",
+            )
+        if event.request == NETWORK_REQUEST_CONNECT and (
+            not 1 <= len(event.ssid) <= 32 or len(event.password) > 63
+        ):
+            return NetworkResultCommand(
+                request_id=event.request_id,
+                request=event.request,
+                ok=False,
+                error="The network name or password is too long or empty.",
+            )
+        try:
+            data: Any
+            if event.request == NETWORK_REQUEST_SCAN:
+                data = [asdict(network) for network in self._network_manager.scan_wifi()]
+            else:
+                if event.request == NETWORK_REQUEST_CONNECT:
+                    logger.info(f"WebKitOverlayRenderer: connecting to Wi-Fi '{event.ssid}'")
+                    self._network_manager.connect_wifi(event.ssid, event.password or None)
+                data = asdict(self._network_manager.status())
+        except NetworkError as exc:
+            logger.warning(f"WebKitOverlayRenderer: network {event.request} failed: {exc}")
+            return NetworkResultCommand(
+                request_id=event.request_id, request=event.request, ok=False, error=str(exc)
+            )
+        return NetworkResultCommand(
+            request_id=event.request_id, request=event.request, ok=True, data=data
+        )
 
     def _send_command(self, cmd: OverlayIpcMessage) -> None:
         """Send a command to the worker."""

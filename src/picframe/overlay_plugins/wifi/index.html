@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Picframe Wi-Fi</title>
+  <style>
+    :root { --fg: #f8fafc; --bg: rgba(15,23,42,0.92); --muted: rgba(248,250,252,0.65); --accent: #38bdf8; --danger: #f87171; --ok: #4ade80; --key: rgba(248,250,252,0.12); --key-active: rgba(56,189,248,0.45); }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Scale mode: the shell lays this iframe out at the 800x1040 design size
+       from the manifest and zooms it with `transform: scale(layout.scale)`, so
+       everything below is sized in design pixels. Touch targets stay at least
+       64px tall at scale 1. */
+    html, body { height: 100%; }
+    body {
+      background: var(--bg); color: var(--fg); backdrop-filter: blur(6px);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 28px; overflow: hidden; border-radius: 16px;
+      -webkit-user-select: none; user-select: none;
+      display: flex; flex-direction: column; padding: 28px;
+    }
+    button {
+      font: inherit; color: inherit; background: var(--key); border: 0; border-radius: 12px;
+      min-height: 64px; padding: 0 24px; touch-action: manipulation;
+    }
+    button:active { background: var(--key-active); }
+    button:disabled { opacity: 0.4; }
+    button.pf-wifi__primary { background: var(--accent); color: #0f172a; font-weight: 700; }
+    .pf-wifi__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .pf-wifi__title { font-size: 40px; font-weight: 700; }
+    .pf-wifi__status { margin-top: 12px; color: var(--muted); min-height: 36px; }
+    .pf-wifi__status--ok { color: var(--ok); }
+    .pf-wifi__status--error { color: var(--danger); }
+    .pf-wifi__view { display: none; flex: 1; flex-direction: column; min-height: 0; margin-top: 20px; }
+    .pf-wifi__view--active { display: flex; }
+    .pf-wifi__list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .pf-wifi__network {
+      width: 100%; display: flex; align-items: center; gap: 20px; text-align: left;
+      min-height: 88px; margin-bottom: 10px; background: rgba(248,250,252,0.06);
+    }
+    .pf-wifi__network--current { outline: 3px solid var(--ok); }
+    .pf-wifi__name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pf-wifi__lock { width: 28px; height: 28px; flex: none; color: var(--muted); }
+    .pf-wifi__bars { display: flex; align-items: flex-end; gap: 4px; height: 32px; flex: none; }
+    .pf-wifi__bars span { width: 8px; background: rgba(248,250,252,0.25); border-radius: 2px; }
+    .pf-wifi__bars span.on { background: var(--fg); }
+    .pf-wifi__empty { color: var(--muted); text-align: center; padding: 48px 0; }
+    .pf-wifi__join-title { font-size: 34px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .pf-wifi__field { display: flex; gap: 12px; margin-top: 20px; }
+    .pf-wifi__password {
+      flex: 1; min-height: 72px; padding: 0 20px; border-radius: 12px; background: rgba(0,0,0,0.35);
+      display: flex; align-items: center; overflow: hidden; white-space: pre; font-family: ui-monospace, monospace;
+    }
+    .pf-wifi__password--empty { color: var(--muted); font-family: inherit; }
+    .pf-wifi__keyboard { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
+    .pf-wifi__row { display: flex; gap: 8px; justify-content: center; }
+    .pf-wifi__row button { flex: 1; min-width: 0; padding: 0; min-height: 76px; font-size: 32px; }
+    .pf-wifi__row button.wide { flex: 1.6; font-size: 24px; }
+    .pf-wifi__row button.space { flex: 4; font-size: 24px; }
+    .pf-wifi__row button.on { background: var(--key-active); }
+    .pf-wifi__actions { display: flex; gap: 16px; margin-top: auto; padding-top: 20px; }
+    .pf-wifi__actions button { flex: 1; min-height: 80px; }
+  </style>
+</head>
+<body>
+  <div class="pf-wifi__header">
+    <div class="pf-wifi__title">Wi-Fi</div>
+    <button type="button" id="refresh">Refresh</button>
+  </div>
+  <div class="pf-wifi__status" id="status">Checking connection...</div>
+
+  <div class="pf-wifi__view pf-wifi__view--active" id="listView">
+    <div class="pf-wifi__list" id="list"></div>
+  </div>
+
+  <div class="pf-wifi__view" id="joinView">
+    <div class="pf-wifi__join-title" id="joinTitle"></div>
+    <div class="pf-wifi__field">
+      <div class="pf-wifi__password" id="password"></div>
+      <button type="button" id="reveal">Show</button>
+    </div>
+    <div class="pf-wifi__keyboard" id="keyboard"></div>
+    <div class="pf-wifi__actions">
+      <button type="button" id="cancel">Cancel</button>
+      <button type="button" class="pf-wifi__primary" id="connect">Connect</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      "use strict";
+      // Requests go to the overlay shell as { type: "picframe:network", ... };
+      // the shell relays them to the frame only when they come from this
+      // plugin. Answers arrive as { type: "picframe:data", key: "network" }.
+      var REQUEST_TIMEOUT_MS = 70000;
+      var MAX_PASSWORD = 63;
+      var LETTERS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
+      var SYMBOLS = ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|`~"];
+      // The shell replays the last cached answer into a freshly loaded panel,
+      // so ids carry a per-load prefix that a stale answer cannot match.
+      var idPrefix = "wifi-" + Date.now().toString(36) + "-";
+      var pending = {};
+      var nextId = 1;
+      var networks = [];
+      var current = null;
+      var target = null;
+      var password = "";
+      var revealed = false;
+      var shift = false;
+      var symbols = false;
+      var busy = false;
+
+      var statusEl = document.getElementById("status");
+      var listView = document.getElementById("listView");
+      var joinView = document.getElementById("joinView");
+      var listEl = document.getElementById("list");
+      var joinTitle = document.getElementById("joinTitle");
+      var passwordEl = document.getElementById("password");
+      var revealBtn = document.getElementById("reveal");
+      var keyboardEl = document.getElementById("keyboard");
+      var connectBtn = document.getElementById("connect");
+      var refreshBtn = document.getElementById("refresh");
+
+      function request(name, extra, callback) {
+        var id = idPrefix + (nextId++);
+        var timer = setTimeout(function () {
+          delete pending[id];
+          callback({ ok: false, error: "The frame did not answer. Try again." });
+        }, REQUEST_TIMEOUT_MS);
+        pending[id] = function (result) { clearTimeout(timer); callback(result); };
+        var message = { type: "picframe:network", request_id: id, request: name };
+        Object.keys(extra || {}).forEach(function (k) { message[k] = extra[k]; });
+        window.parent.postMessage(message, "*");
+      }
+
+      function setStatus(text, tone) {
+        statusEl.textContent = text;
+        statusEl.className = "pf-wifi__status" + (tone ? " pf-wifi__status--" + tone : "");
+      }
+
+      function applyStatus(status) {
+        current = status && status.connected ? status.connection : null;
+        if (status && !status.wifi_available) {
+          setStatus("No Wi-Fi adapter found on this frame.", "error");
+        } else if (current) {
+          setStatus("Connected to " + current, "ok");
+        } else {
+          setStatus("Not connected");
+        }
+      }
+
+      function refresh() {
+        if (busy) return;
+        busy = true;
+        refreshBtn.disabled = true;
+        listEl.innerHTML = '<div class="pf-wifi__empty">Looking for networks...</div>';
+        request("status", null, function (result) {
+          if (result.ok) applyStatus(result.data);
+          else setStatus(result.error || "Could not read the connection.", "error");
+          request("scan", null, function (scan) {
+            busy = false;
+            refreshBtn.disabled = false;
+            if (scan.ok) {
+              networks = scan.data || [];
+              renderList();
+            } else {
+              networks = [];
+              listEl.innerHTML = "";
+              listEl.appendChild(emptyMessage(scan.error || "Could not scan for networks."));
+            }
+          });
+        });
+      }
+
+      function emptyMessage(text) {
+        var el = document.createElement("div");
+        el.className = "pf-wifi__empty";
+        el.textContent = text;
+        return el;
+      }
+
+      function bars(signal) {
+        var wrap = document.createElement("span");
+        wrap.className = "pf-wifi__bars";
+        var level = signal >= 75 ? 4 : signal >= 50 ? 3 : signal >= 25 ? 2 : 1;
+        for (var i = 1; i <= 4; i++) {
+          var bar = document.createElement("span");
+          bar.style.height = (i * 8) + "px";
+          if (i <= level) bar.className = "on";
+          wrap.appendChild(bar);
+        }
+        return wrap;
+      }
+
+      function lockIcon() {
+        var ns = "http://www.w3.org/2000/svg";
+        var svg = document.createElementNS(ns, "svg");
+        svg.setAttribute("viewBox", "0 0 24 24");
+        svg.setAttribute("class", "pf-wifi__lock");
+        svg.setAttribute("fill", "none");
+        svg.setAttribute("stroke", "currentColor");
+        svg.setAttribute("stroke-width", "2");
+        var rect = document.createElementNS(ns, "rect");
+        rect.setAttribute("x", "3"); rect.setAttribute("y", "11");
+        rect.setAttribute("width", "18"); rect.setAttribute("height", "11"); rect.setAttribute("rx", "2");
+        var path = document.createElementNS(ns, "path");
+        path.setAttribute("d", "M7 11V7a5 5 0 0 1 10 0v4");
+        svg.appendChild(rect);
+        svg.appendChild(path);
+        return svg;
+      }
+
+      function renderList() {
+        listEl.innerHTML = "";
+        if (networks.length === 0) {
+          listEl.appendChild(emptyMessage("No networks found."));
+          return;
+        }
+        networks.forEach(function (network) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "pf-wifi__network" + (network.in_use ? " pf-wifi__network--current" : "");
+          btn.appendChild(bars(network.signal));
+          var name = document.createElement("span");
+          name.className = "pf-wifi__name";
+          name.textContent = network.ssid;
+          btn.appendChild(name);
+          if (network.secured) btn.appendChild(lockIcon());
+          btn.addEventListener("click", function () { choose(network); });
+          listEl.appendChild(btn);
+        });
+      }
+
+      function showView(view) {
+        listView.classList.toggle("pf-wifi__view--active", view === listView);
+        joinView.classList.toggle("pf-wifi__view--active", view === joinView);
+      }
+
+      function choose(network) {
+        if (busy) return;
+        target = network;
+        password = "";
+        revealed = false;
+        shift = false;
+        symbols = false;
+        if (!network.secured) {
+          connect();
+          return;
+        }
+        joinTitle.textContent = "Join " + network.ssid;
+        renderPassword();
+        renderKeyboard();
+        showView(joinView);
+      }
+
+      function renderPassword() {
+        if (!password) {
+          passwordEl.textContent = "Password";
+          passwordEl.className = "pf-wifi__password pf-wifi__password--empty";
+        } else {
+          passwordEl.textContent = revealed ? password : new Array(password.length + 1).join("*");
+          passwordEl.className = "pf-wifi__password";
+        }
+        revealBtn.textContent = revealed ? "Hide" : "Show";
+        connectBtn.disabled = busy || password.length === 0;
+      }
+
+      function key(label, onPress, extraClass) {
+        var btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = label;
+        if (extraClass) btn.className = extraClass;
+        btn.addEventListener("click", onPress);
+        return btn;
+      }
+
+      function type(ch) {
+        if (password.length >= MAX_PASSWORD) return;
+        password += ch;
+        if (shift && !symbols) { shift = false; renderKeyboard(); }
+        renderPassword();
+      }
+
+      function renderKeyboard() {
+        keyboardEl.innerHTML = "";
+        var rows = symbols ? SYMBOLS : LETTERS;
+        rows.forEach(function (chars, index) {
+          var row = document.createElement("div");
+          row.className = "pf-wifi__row";
+          if (index === rows.length - 1) {
+            row.appendChild(key(symbols ? "abc" : "Shift", function () {
+              if (symbols) { symbols = false; } else { shift = !shift; }
+              renderKeyboard();
+            }, "wide" + (shift && !symbols ? " on" : "")));
+          }
+          chars.split("").forEach(function (ch) {
+            var out = shift && !symbols ? ch.toUpperCase() : ch;
+            row.appendChild(key(out, function () { type(out); }));
+          });
+          if (index === rows.length - 1) {
+            row.appendChild(key("Del", function () {
+              password = password.slice(0, -1);
+              renderPassword();
+            }, "wide"));
+          }
+          keyboardEl.appendChild(row);
+        });
+        var bottom = document.createElement("div");
+        bottom.className = "pf-wifi__row";
+        bottom.appendChild(key(symbols ? "abc" : "#+=", function () {
+          symbols = !symbols;
+          shift = false;
+          renderKeyboard();
+        }, "wide"));
+        bottom.appendChild(key("Space", function () { type(" "); }, "space"));
+        keyboardEl.appendChild(bottom);
+      }
+
+      function connect() {
+        if (busy || !target) return;
+        busy = true;
+        connectBtn.disabled = true;
+        refreshBtn.disabled = true;
+        setStatus("Connecting to " + target.ssid + "...");
+        var extra = { ssid: target.ssid };
+        if (target.secured) extra.password = password;
+        request("connect", extra, function (result) {
+          busy = false;
+          refreshBtn.disabled = false;
+          if (result.ok) {
+            password = "";
+            applyStatus(result.data);
+            showView(listView);
+            refresh();
+          } else {
+            setStatus("Could not connect: " + (result.error || "unknown error"), "error");
+            if (target.secured) renderPassword();
+          }
+        });
+      }
+
+      revealBtn.addEventListener("click", function () { revealed = !revealed; renderPassword(); });
+      connectBtn.addEventListener("click", connect);
+      refreshBtn.addEventListener("click", refresh);
+      document.getElementById("cancel").addEventListener("click", function () {
+        if (busy) return;
+        password = "";
+        target = null;
+        showView(listView);
+      });
+
+      window.addEventListener("message", function (event) {
+        var data = event.data || {};
+        if (data.type === "picframe:data" && data.key === "network" && data.value) {
+          var handler = pending[data.value.request_id];
+          if (handler) {
+            delete pending[data.value.request_id];
+            handler(data.value);
+          }
+        }
+      });
+
+      refresh();
+    })();
+  </script>
+</body>
+</html>

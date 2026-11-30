@@ -86,7 +86,7 @@ icon's accessibility label.
 
 ## Built-in plugins
 
-Four plugins ship with picframe and are copied to
+Five plugins ship with picframe and are copied to
 `~/.picframe/overlay-plugins/` by `picframe init`. Activate the ones you want from
 the **Appearance** tab (Touch Overlay → Overlay plugins), configure their
 options and panel layout under **Settings → Touch Overlay**, and pick the
@@ -153,6 +153,22 @@ countdown; configure the duration with the panel's `idle_hide_seconds`.
 | `justify` | enum `L`/`C`/`R` | `L` | Text alignment: Left / Center / Right. |
 | `opacity` | number | `1.0` | Text opacity (0–1). |
 | `background_height` | number | `0.25` | Fraction of panel height (0–1) covered by the readability gradient at the bottom. |
+
+### Wi-Fi (wifi)
+
+Joins a Wi-Fi network from the frame's own touchscreen, without another
+device. The panel lists nearby networks with their signal strength and a lock
+for secured ones, and shows the current connection. Tap a secured network to
+type its password on the built-in on-screen keyboard (Shift for capitals,
+`#+=` for symbols, Show to check what was typed), then tap Connect. Open
+networks connect straight away. If connecting fails, the reason is shown and
+the password stays so it can be corrected.
+
+It uses the same NetworkManager (`nmcli`) support as Settings > Http > Wi-Fi,
+so the same requirements apply (see the Wi-Fi section of the user manual). The
+panel is shown persistently until its dock icon is tapped again, so it does
+not fade while typing. It has no options. Activate it from the **Appearance**
+tab like any other plugin.
 
 ## Managing plugins from the web UI
 

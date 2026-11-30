@@ -120,6 +120,7 @@ Commands (Main → Worker):
 | `SetOpacityCommand` | `opacity: float` | 0.0 transparent / 1.0 opaque |
 | `SetConfigCommand` | `config: dict` | Apply merged `overlay` config live (no restart) |
 | `ReloadCommand` | — | Re-scan plugins / reload shell after a change |
+| `NetworkResultCommand` | `request_id`, `request`, `ok`, `data`, `error` | Answer to a Wi-Fi plugin request; the worker pushes it to the `wifi` plugin as `picframe:data` with key `network` |
 | `ShutdownCommand` | — | Clean worker shutdown |
 
 Events (Worker → Main):
@@ -130,6 +131,7 @@ Events (Worker → Main):
 | `InputEvent` | `action: str` | `prev`/`next`/`toggle` → translated to `Command` |
 | `OverlayErrorEvent` | `details: str`, `code: str?` | e.g. WebKitGTK init failure |
 | `VisiblePluginsChangedEvent` | `visible_plugins: tuple[str, ...]` | Dock toggle changed the expanded set → renderer republishes as `CommandEvent(SET_CONFIG, {overlay: {visible_plugins}})` (#765) |
+| `NetworkRequestEvent` | `request_id`, `request`, `ssid`, `password` | `status`/`scan`/`connect` from the built-in Wi-Fi plugin; the renderer runs it against `INetworkManager` on a short-lived thread and answers with `NetworkResultCommand`. The password is excluded from `repr` |
 | `OnScreenPluginsChangedEvent` | `on_screen_plugins: tuple[str, ...]` | On-screen (runtime) visibility changed (auto-hide fade/wake/`media_change` re-arm/toggle) → renderer republishes as `OverlayVisibilityChangedEvent` (runtime channel, **not** persisted) so the Remote tab tile highlights mirror the dock icon (#766) |
 
 `parse_overlay_ipc_message()` returns `None` for malformed JSON or unknown
@@ -585,6 +587,23 @@ The shell pushes data into the active plugin's iframe via `postMessage`
   via `dock.postToActivePlugin()`, so a plugin (e.g. `meta`) reacts to photo
   changes without its own WebSocket client. `CurrentMedia.location` carries the
   GPS `{lat, lon}` (or `null`).
+
+### Wi-Fi plugin network channel
+
+The **wifi** plugin is the only plugin that sends requests back to the frame.
+It posts `{ type: 'picframe:network', request_id, request, ssid?, password? }`
+to the shell. The shell relays it over the bridge as `__network` only when the
+message came from the `wifi` plugin's own iframe (`Dock.pluginIdForWindow`),
+and the worker drops any `__network` message whose plugin is not `wifi` or
+whose request is not `status`, `scan` or `connect`. The main process answers
+through `NetworkResultCommand` and the shell's existing `applyPluginData`
+push, so the result reaches the plugin as
+`{ type: 'picframe:data', key: 'network', value }`. Request ids carry a
+per-load prefix because the shell replays the last cached value into a freshly
+loaded panel.
+
+The channel needs no web UI password: it is only reachable from the frame's
+own screen, like the danger-menu reboot and shutdown actions.
 
 ### Content sizing & alignment convention
 

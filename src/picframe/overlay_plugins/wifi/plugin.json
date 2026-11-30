@@ -1,0 +1,11 @@
+{
+  "id": "wifi",
+  "name": "Wi-Fi",
+  "description": "Join a Wi-Fi network from the frame's touchscreen, with an on-screen keyboard for the password.",
+  "icon": "W",
+  "trigger": "icon",
+  "position": "middle-center",
+  "size": { "w": 800, "h": 1040 },
+  "default_display_mode": "persistent",
+  "requires": ["network"]
+}

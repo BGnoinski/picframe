@@ -18,6 +18,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
     MediaChangedCommand,
+    NetworkResultCommand,
     OverlayErrorEvent,
     PlaybackStateChangedCommand,
     ReadyEvent,
@@ -1405,3 +1406,83 @@ def test_build_surface_installs_cursor_controller_when_loop_present(
     delay, cb = fake_glib.timeout_add.call_args.args
     assert delay == mod._CURSOR_TICK_MS
     assert cb == worker._cursor_tick
+
+
+def test_handle_bridge_message_network_request_emits_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = make_worker()
+    emitted: list[tuple[str, str, str, str]] = []
+    monkeypatch.setattr(
+        worker,
+        "emit_network_request",
+        lambda request_id, request, ssid="", password="": emitted.append(
+            (request_id, request, ssid, password)
+        ),
+    )
+    worker._handle_bridge_message(
+        {"action": "__network", "plugin": "wifi", "request_id": "r1", "request": "scan"}
+    )
+    worker._handle_bridge_message(
+        {
+            "action": "__network",
+            "plugin": "wifi",
+            "request_id": "r2",
+            "request": "connect",
+            "ssid": "Home",
+            "password": "secret",
+        }
+    )
+    assert emitted == [("r1", "scan", "", ""), ("r2", "connect", "Home", "secret")]
+
+
+def test_handle_bridge_message_network_request_rejects_other_plugins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = make_worker()
+    emitted: list[str] = []
+    monkeypatch.setattr(
+        worker, "emit_network_request", lambda request_id, *args: emitted.append(request_id)
+    )
+    worker._handle_bridge_message(
+        {"action": "__network", "plugin": "weather", "request_id": "r1", "request": "scan"}
+    )
+    worker._handle_bridge_message(
+        {"action": "__network", "plugin": "wifi", "request_id": "r2", "request": "forget"}
+    )
+    worker._handle_bridge_message({"action": "__network", "request_id": "r3", "request": "scan"})
+    assert emitted == []
+
+
+def test_emit_network_request_sends_event_on_connection() -> None:
+    worker = make_worker()
+    conn = MagicMock()
+    worker._conn = conn
+    worker.emit_network_request("r1", "connect", "Home", "secret")
+    sent = json.loads(conn.send.call_args[0][0])
+    assert sent == {
+        "type": "network_request",
+        "request_id": "r1",
+        "request": "connect",
+        "ssid": "Home",
+        "password": "secret",
+    }
+
+
+def test_handle_network_result_pushes_to_wifi_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    worker = make_worker()
+    pushed: list[tuple[str, str, Any]] = []
+    monkeypatch.setattr(
+        worker,
+        "_push_plugin_data_to_shell",
+        lambda plugin_id, key, value: pushed.append((plugin_id, key, value)),
+    )
+    command = NetworkResultCommand(request_id="r1", request="status", ok=False, error="boom")
+    assert worker.handle_command(command) is True
+    assert pushed == [
+        (
+            "wifi",
+            "network",
+            {"request_id": "r1", "request": "status", "ok": False, "data": None, "error": "boom"},
+        )
+    ]

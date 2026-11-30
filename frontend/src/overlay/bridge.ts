@@ -23,6 +23,19 @@ type ApplyPluginDataHandler = (pluginId: string, key: string, value: unknown) =>
 type ApplyPlaybackStateHandler = (state: string) => void
 
 /**
+ * A network request from the built-in Wi-Fi plugin. The shell relays it to the
+ * worker, the main process runs it against the host network manager, and the
+ * result comes back to the plugin as a `picframe:data` message with the key
+ * `network`.
+ */
+export interface NetworkRequest {
+  request_id: string
+  request: 'status' | 'scan' | 'connect'
+  ssid?: string
+  password?: string
+}
+
+/**
  * Payloads the shell posts to the native worker bridge
  * (`window.webkit.messageHandlers.picframe.postMessage`). Navigation /
  * danger-menu actions are bare `InputAction`s; the dock-driven
@@ -34,6 +47,7 @@ type BridgeSendPayload =
   | { action: InputAction }
   | { action: '__set_visible_plugins'; plugins: string[] }
   | { action: '__set_on_screen_plugins'; plugins: string[] }
+  | ({ action: '__network'; plugin: string } & NetworkRequest)
 
 interface PicframeBridge {
   send: (payload: BridgeSendPayload) => void
@@ -109,6 +123,21 @@ export function setOnScreenPlugins(pluginIds: string[]): void {
     bridge.send({ action: '__set_on_screen_plugins', plugins: pluginIds })
   } catch (e) {
     console.warn('picframe bridge setOnScreenPlugins failed', e)
+  }
+}
+
+/**
+ * Relay a network request from the built-in Wi-Fi plugin to the worker.
+ *
+ * The worker only accepts it when `pluginId` is the Wi-Fi plugin; the shell
+ * has already checked that the message came from that plugin's iframe.
+ */
+export function sendNetworkRequest(pluginId: string, request: NetworkRequest): void {
+  const bridge = ensureBridge()
+  try {
+    bridge.send({ action: '__network', plugin: pluginId, ...request })
+  } catch (e) {
+    console.warn('picframe bridge sendNetworkRequest failed', e)
   }
 }
 

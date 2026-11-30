@@ -220,6 +220,7 @@ def run_picframe(
         ws_port=port,
         overlay_config=dict(overlay_config_section),
         time_fade=renderer_config.time_fade,
+        network_manager=hal_adapters.network_manager,
     )
     if overlay_enabled and overlay_controller.is_available():
         logger.info("Starting overlay controller (WebKitGTK).")

@@ -711,6 +711,11 @@ endpoints (`/api/network/...`) are protected under both the `settings` and
 *   If the browser reaches the frame over Wi-Fi, it may lose the connection
     while the frame switches networks. Reconnect to the new network afterwards.
 
+On a touchscreen frame with the touch overlay enabled, the built-in **Wi-Fi**
+overlay plugin does the same from the frame itself: activate it under
+Appearance > Touch Overlay, tap its dock icon, pick a network and type the
+password on the on-screen keyboard. See the Touch Overlay & Plugins guide.
+
 For a frame that will be set up somewhere else, the simplest path is to enter
 the destination Wi-Fi in Raspberry Pi Imager when writing the SD card. For
 first-time setup with no known network, a captive-portal tool such as
