@@ -171,6 +171,13 @@ def run_picframe(
         ),
     )
 
+    from picframe.core.services.media_ingest import MediaIngestService
+
+    media_ingest_service = MediaIngestService(
+        config_repository=_config_repo,
+        thermal_sensor=hal_adapters.thermal_sensor,
+    )
+
     # 5. Initialize Renderer
     from picframe.core.services.renderer_config import build_renderer_config
 
@@ -274,6 +281,7 @@ def run_picframe(
         log_event_buffer=logging_service.buffer,
         system_manager=hal_adapters.system_manager,
         overlay_controller=overlay_controller,
+        media_ingest_service=media_ingest_service,
     )
     web_server = WebServer(app, port=port)
 
@@ -298,6 +306,7 @@ def run_picframe(
         logging_service.stop()
         engine.stop()
         media_indexer_service.stop()
+        media_ingest_service.stop()
         overlay_controller.stop()
         if display_output_watcher is not None:
             display_output_watcher.stop()
@@ -330,6 +339,9 @@ def run_picframe(
     media_monitor_service.perform_differential_sync()
     media_monitor_service.start()
 
+    logger.info("Starting Media Ingest Service...")
+    media_ingest_service.start()
+
     logger.info("Starting Hardware Input Service...")
     hardware_input_service.start()
 
@@ -353,6 +365,7 @@ def run_picframe(
     finally:
         logger.info("Cleaning up...")
         media_indexer_service.stop()
+        media_ingest_service.stop()
         image_processing_service.shutdown()
         mqtt_adapter.stop()
         hardware_input_service.stop()

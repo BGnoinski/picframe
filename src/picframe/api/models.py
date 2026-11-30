@@ -42,6 +42,28 @@ class SystemServiceStatusResponse(BaseModel):
     message: str | None = None
 
 
+class IngestJobDTO(BaseModel):
+    """Status of one file handled by media ingest."""
+
+    filename: str
+    state: Literal["queued", "processing", "paused", "done", "failed"]
+    message: str = ""
+
+
+class IngestJobsResponse(BaseModel):
+    """Media ingest availability and the status of known jobs."""
+
+    enabled: bool = False
+    jobs: list[IngestJobDTO] = Field(default_factory=list)
+
+
+class IngestUploadResponse(BaseModel):
+    """Files accepted into the media ingest incoming directory."""
+
+    status: str = Field(description="Result of the upload.", examples=["success"])
+    files: list[str] = Field(default_factory=list, description="Names the files were saved under.")
+
+
 class BasicAuthConfigResponse(BaseModel):
     """Public shape of the plaintext Basic Auth settings."""
 
@@ -298,6 +320,13 @@ class ModelConfig(BaseModel):
     tags_filter: str = ""
     log_level: str = "WARNING"
     log_file: str = ""
+    ingest_enabled: bool = False
+    ingest_dir: str = "~/.picframe/incoming"
+    ingest_failed_dir: str = "~/.picframe/ingest-failed"
+    ingest_subdir: str = "uploads"
+    ingest_max_resolution: str = "1920x1080"
+    ingest_pause_temperature: float = 75.0
+    ingest_resume_temperature: float = 65.0
 
 
 class MqttConfig(BaseModel):

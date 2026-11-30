@@ -41,6 +41,11 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - touch / mouse / keyboard playback control over photos and video
   - pluggable HTML widgets: Clock, Photo Info (+ GPS map), Photo Caption, Weather
   - per-plugin position, size, opacity, and idle-fade layout
+- Media ingest (off by default)
+  - upload photos and videos from a phone or computer browser on the Upload page
+  - drop files into an incoming directory and they are moved into the library
+  - videos the board cannot hardware decode are transcoded in the background
+  - HDR phone video is tone mapped to SDR; transcoding backs off when the CPU is hot
 - Filter by
   - IPTC tags
   - location
@@ -142,6 +147,10 @@ Copy photos and videos into `~/Pictures` or change `model.pic_dir` from
 Settings. On Raspberry Pi OS Lite, create `~/Pictures` before the first service
 start, or restart `picframe.service` once after creating it so the watcher can
 attach to the directory.
+
+With `model.ingest_enabled` turned on, files copied into `~/.picframe/incoming`
+(`model.ingest_dir`) are moved into `pic_dir/uploads` once they finish copying,
+transcoding videos first when needed. See the manual's Media Ingest section.
 
 ## Home Assistant / MQTT
 

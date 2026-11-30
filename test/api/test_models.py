@@ -1,7 +1,29 @@
 import json
 from pathlib import Path
 
+import yaml
+
 from picframe.api.models import AppConfig
+
+
+def test_model_ingest_defaults_match_seed_config() -> None:
+    seed_path = Path(__file__).parents[2] / "src" / "picframe" / "config" / "default_config.yaml"
+    seed_model = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["model"]
+    model = AppConfig().model.model_dump()
+
+    ingest_keys = [key for key in model if key.startswith("ingest_")]
+
+    assert ingest_keys
+    for key in ingest_keys:
+        assert seed_model[key] == model[key], key
+
+
+def test_model_ingest_settings_round_trip() -> None:
+    config = AppConfig(model={"ingest_enabled": True, "ingest_pause_temperature": 70})
+
+    assert config.model.ingest_enabled is True
+    assert config.model.ingest_pause_temperature == 70.0
+    assert config.model.ingest_dir == "~/.picframe/incoming"
 
 
 def test_viewer_mat_images_preserves_boolean_disabled() -> None:

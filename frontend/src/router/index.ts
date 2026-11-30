@@ -10,6 +10,11 @@ const router = createRouter({
       component: RemoteView
     },
     {
+      path: '/upload',
+      name: 'upload',
+      component: () => import('../views/UploadView.vue')
+    },
+    {
       path: '/appearance',
       name: 'appearance',
       component: () => import('../views/AppearanceView.vue')

@@ -13,12 +13,20 @@ from dataclasses import dataclass
 from typing import Any
 
 from picframe.core.events.interfaces import IEventPublisher
-from picframe.core.ports import IDisplayPower, IHardwareInput, ISystemManager, IWakeInputListener
+from picframe.core.ports import (
+    IDisplayPower,
+    IHardwareInput,
+    ISystemManager,
+    IThermalSensor,
+    IWakeInputListener,
+)
 from picframe.infrastructure.os.linux_system_manager import LinuxSystemManager
+from picframe.infrastructure.os.linux_thermal_sensor import LinuxThermalSensor
 from picframe.infrastructure.os.mock_adapters import (
     MockDisplayPower,
     MockHardwareInput,
     MockSystemManager,
+    MockThermalSensor,
     MockWakeInputListener,
 )
 from picframe.infrastructure.os.wayland_power import WaylandDisplayPower
@@ -36,6 +44,7 @@ class HALAdapters:
     hardware_input: IHardwareInput
     system_manager: ISystemManager
     wake_input: IWakeInputListener | None = None
+    thermal_sensor: IThermalSensor | None = None
 
 
 class HALFactory:
@@ -82,6 +91,15 @@ class HALFactory:
         return MockWakeInputListener()
 
     @staticmethod
+    def _create_thermal_sensor() -> IThermalSensor:
+        """Pick a thermal sensor: sysfs thermal zones on Linux, mock otherwise."""
+        if sys.platform.startswith("linux") and LinuxThermalSensor.is_available():
+            logger.info("HALFactory: Thermal zone found. Injecting LinuxThermalSensor.")
+            return LinuxThermalSensor()
+        logger.info("HALFactory: No readable thermal zone. Injecting MockThermalSensor.")
+        return MockThermalSensor()
+
+    @staticmethod
     def create_adapters(
         display_output: str = "HDMI-A-1",
         hardware_input_config: dict[str, dict[str, Any]] | None = None,
@@ -112,6 +130,7 @@ class HALFactory:
                 hardware_input=MockHardwareInput(),
                 system_manager=MockSystemManager(),
                 wake_input=MockWakeInputListener(),
+                thermal_sensor=MockThermalSensor(),
             )
 
         # Linux environment detection
@@ -138,6 +157,7 @@ class HALFactory:
                 hardware_input=MockHardwareInput(),
                 system_manager=LinuxSystemManager(),
                 wake_input=MockWakeInputListener(),
+                thermal_sensor=HALFactory._create_thermal_sensor(),
             )
 
         # Determine Display Power Adapter
@@ -173,4 +193,5 @@ class HALFactory:
             hardware_input=hardware_input,
             system_manager=LinuxSystemManager(),
             wake_input=HALFactory._create_wake_input_listener(),
+            thermal_sensor=HALFactory._create_thermal_sensor(),
         )

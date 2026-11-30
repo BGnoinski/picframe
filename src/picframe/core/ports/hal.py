@@ -112,6 +112,25 @@ class IWakeInputListener(Protocol):
         ...
 
 
+class IThermalSensor(Protocol):
+    """
+    Interface for reading the host CPU temperature.
+
+    Background work such as media transcoding uses this to back off while the
+    SoC is hot, so long jobs do not push the board into thermal throttling.
+    """
+
+    def read_celsius(self) -> float | None:
+        """
+        Read the current CPU temperature.
+
+        Returns:
+            float | None: Temperature in degrees Celsius, or None when no
+                          sensor reading is available.
+        """
+        ...
+
+
 class ISystemManager(Protocol):
     """
     Interface for executing system-level commands.

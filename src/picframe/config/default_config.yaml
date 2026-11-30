@@ -145,6 +145,20 @@ model:
   tags_filter: ''
   log_level: WARNING
   log_file: ''
+  # Media ingest: files dropped into ingest_dir are moved into
+  # pic_dir/ingest_subdir once their upload completes. Videos the current
+  # board cannot hardware decode are transcoded first; HDR is tone mapped.
+  ingest_enabled: false
+  ingest_dir: ~/.picframe/incoming
+  # Files that cannot be used are moved here instead of being deleted.
+  ingest_failed_dir: ~/.picframe/ingest-failed
+  ingest_subdir: uploads
+  # Upper bound for transcoded output, kept within the hardware decode limit.
+  ingest_max_resolution: 1920x1080
+  # Transcoding pauses at the pause temperature (degrees Celsius) and resumes
+  # once the CPU cools to the resume temperature.
+  ingest_pause_temperature: 75.0
+  ingest_resume_temperature: 65.0
   # Indexed media extensions. Keep lowercase with leading dots.
   image_extensions:
   - .jpg

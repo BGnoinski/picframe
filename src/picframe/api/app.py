@@ -44,6 +44,8 @@ from picframe.api.models import (
     HardwareInputsConfig,
     HardwareInputsUpdateResponse,
     HealthResponse,
+    IngestJobsResponse,
+    IngestUploadResponse,
     LocaleOptionsResponse,
     LogEventMessage,
     LogSnapshotMessage,
@@ -89,6 +91,7 @@ from picframe.core.repositories.interfaces import IConfigRepository, IMediaRepos
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
 from picframe.core.services.locale_utils import language_from_locale
 from picframe.core.services.logging_service import LogEvent, LogEventBuffer
+from picframe.core.services.media_ingest import MediaIngestService
 from picframe.core.services.resource_paths import PICFRAME_DATA_TOKEN, ResourcePaths
 
 logger = logging.getLogger(__name__)
@@ -142,6 +145,7 @@ OPENAPI_TAGS = [
     {"name": "Configuration", "description": "Runtime Picframe configuration endpoints."},
     {"name": "Media", "description": "Media selection helpers and media file serving."},
     {"name": "Hardware Inputs", "description": "GPIO button and PIR sensor configuration."},
+    {"name": "Ingest", "description": "Media upload and background ingest status."},
     {
         "name": "Overlay",
         "description": "WebKitGTK touch overlay plugin discovery and per-plugin config.",
@@ -162,6 +166,10 @@ VALIDATION_RESPONSE: dict[int | str, dict[str, Any]] = {
 SERVER_ERROR_RESPONSE: dict[int | str, dict[str, Any]] = {
     500: {"model": APIErrorResponse, "description": "Unexpected server-side processing error."},
 }
+SERVICE_UNAVAILABLE_RESPONSE: dict[int | str, dict[str, Any]] = {
+    503: {"model": APIErrorResponse, "description": "The backing service is not enabled."},
+}
+UPLOAD_CHUNK_SIZE = 1024 * 1024
 WEBSOCKET_DOCUMENTATION_MODELS = (
     WebSocketCommandMessage,
     MediaChangedWebSocketMessage,
@@ -1137,6 +1145,7 @@ def create_app(
     auth_store: BasicAuthStore | None = None,
     system_manager: ISystemManager | None = None,
     overlay_controller: IOverlayController | None = None,
+    media_ingest_service: MediaIngestService | None = None,
 ) -> FastAPI:
     """
     Create and configure the FastAPI application instance.
@@ -1602,6 +1611,66 @@ def create_app(
                 None if status == "active" else "Restart requires an active picframe.service."
             ),
         }
+
+    @app.get(
+        "/api/ingest/jobs",
+        response_model=IngestJobsResponse,
+        tags=["Ingest"],
+        summary="List media ingest jobs",
+        description="Return whether media ingest is enabled and the status of recent files.",
+    )
+    async def api_ingest_jobs() -> dict[str, Any]:
+        """Return media ingest availability and job status."""
+        if media_ingest_service is None:
+            return {"enabled": False, "jobs": []}
+        return {
+            "enabled": media_ingest_service.is_enabled(),
+            "jobs": [vars(job) for job in media_ingest_service.get_jobs()],
+        }
+
+    @app.post(
+        "/api/ingest/upload",
+        response_model=IngestUploadResponse,
+        tags=["Ingest"],
+        summary="Upload media for ingest",
+        description=(
+            "Save uploaded photos and videos into the media ingest incoming directory. "
+            "The ingest worker moves or transcodes them into the library in the background."
+        ),
+        responses={
+            **BAD_REQUEST_RESPONSE,
+            **SERVICE_UNAVAILABLE_RESPONSE,
+            **SERVER_ERROR_RESPONSE,
+        },
+    )
+    async def api_ingest_upload(
+        files: list[UploadFile] = File(..., description="Photos and videos to ingest."),
+    ) -> dict[str, Any]:
+        """Stream uploaded files into the media ingest incoming directory."""
+        if media_ingest_service is None or not media_ingest_service.is_enabled():
+            raise HTTPException(status_code=503, detail="Media ingest is not enabled.")
+
+        # Validate every name before writing anything so a bad file rejects the batch.
+        try:
+            staging_paths = [
+                media_ingest_service.reserve_upload_path(upload.filename or "") for upload in files
+            ]
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        saved: list[str] = []
+        for upload, staging_path in zip(files, staging_paths, strict=True):
+            try:
+                with open(staging_path, "wb") as staging_file:
+                    while chunk := await upload.read(UPLOAD_CHUNK_SIZE):
+                        staging_file.write(chunk)
+            except OSError as exc:
+                Path(staging_path).unlink(missing_ok=True)
+                logger.error(f"Failed to save upload {upload.filename}: {exc}")
+                raise HTTPException(status_code=500, detail="Could not save upload.") from exc
+            saved.append(Path(media_ingest_service.complete_upload(staging_path)).name)
+
+        return {"status": "success", "files": saved}
 
     @app.post(
         "/api/system/restart-service",
