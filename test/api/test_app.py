@@ -14,6 +14,7 @@ from starlette.websockets import WebSocketDisconnect
 from picframe.api.app import _send_websocket_text, create_app, media_event_to_response_dto
 from picframe.core.events.dto import Command
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
+from picframe.core.services.media_ingest import MediaIngestService
 from picframe.core.services.resource_paths import ResourcePaths
 from picframe.core.utils.video_frame_extractor import (
     VideoFrameExtractor,
@@ -2710,3 +2711,86 @@ def test_websocket_state_dispatches_restart_playlist_command() -> None:
     assert any(
         isinstance(e, CommandEvent) and e.command == Command.RESTART_PLAYLIST for e in published
     ), f"expected RESTART_PLAYLIST command, got {published!r}"
+
+
+def _ingest_service(tmp_path: Path, enabled: bool = True) -> MediaIngestService:
+    values = {
+        "model.ingest_dir": str(tmp_path / "incoming"),
+        "model.pic_dir": str(tmp_path / "Pictures"),
+    }
+    config_repository = MagicMock()
+    config_repository.get_app_config_bool.return_value = enabled
+    config_repository.get_app_config.side_effect = lambda key, default=None: values.get(
+        key, default
+    )
+    return MediaIngestService(config_repository, hardware_model="")
+
+
+def test_api_ingest_jobs_reports_disabled_without_service(client: "ASGITestClient") -> None:
+    response = client.get("/api/ingest/jobs")
+
+    assert response.status_code == 200
+    assert response.json() == {"enabled": False, "jobs": []}
+
+
+def test_api_ingest_upload_saves_files_to_incoming_dir(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+
+    response = client.post(
+        "/api/ingest/upload",
+        files=[
+            ("files", ("IMG_0001.HEIC", b"photo", "image/heic")),
+            ("files", ("clip.mov", b"video", "video/quicktime")),
+        ],
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "files": ["IMG_0001.HEIC", "clip.mov"]}
+    assert (tmp_path / "incoming" / "IMG_0001.HEIC").read_bytes() == b"photo"
+    assert (tmp_path / "incoming" / "clip.mov").read_bytes() == b"video"
+    assert sorted(p.name for p in (tmp_path / "incoming").iterdir()) == [
+        "IMG_0001.HEIC",
+        "clip.mov",
+    ]
+
+
+def test_api_ingest_jobs_lists_uploaded_files_without_paths(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+    client.post("/api/ingest/upload", files=[("files", ("a.jpg", b"x", "image/jpeg"))])
+
+    response = client.get("/api/ingest/jobs")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "enabled": True,
+        "jobs": [{"filename": "a.jpg", "state": "queued", "message": ""}],
+    }
+
+
+def test_api_ingest_upload_rejects_when_disabled(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path, enabled=False)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+
+    response = client.post("/api/ingest/upload", files=[("files", ("a.jpg", b"x", "image/jpeg"))])
+
+    assert response.status_code == 503
+    assert not (tmp_path / "incoming").exists()
+
+
+def test_api_ingest_upload_rejects_batch_with_invalid_name(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+
+    response = client.post(
+        "/api/ingest/upload",
+        files=[
+            ("files", ("good.jpg", b"x", "image/jpeg")),
+            ("files", (".hidden.jpg", b"x", "image/jpeg")),
+        ],
+    )
+
+    assert response.status_code == 400
+    assert "Invalid upload filename" in response.json()["detail"]
+    assert list((tmp_path / "incoming").iterdir()) == []

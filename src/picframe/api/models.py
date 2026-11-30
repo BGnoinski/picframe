@@ -42,6 +42,28 @@ class SystemServiceStatusResponse(BaseModel):
     message: str | None = None
 
 
+class IngestJobDTO(BaseModel):
+    """Status of one file handled by media ingest."""
+
+    filename: str
+    state: Literal["queued", "processing", "paused", "done", "failed"]
+    message: str = ""
+
+
+class IngestJobsResponse(BaseModel):
+    """Media ingest availability and the status of known jobs."""
+
+    enabled: bool = False
+    jobs: list[IngestJobDTO] = Field(default_factory=list)
+
+
+class IngestUploadResponse(BaseModel):
+    """Files accepted into the media ingest incoming directory."""
+
+    status: str = Field(description="Result of the upload.", examples=["success"])
+    files: list[str] = Field(default_factory=list, description="Names the files were saved under.")
+
+
 class BasicAuthConfigResponse(BaseModel):
     """Public shape of the plaintext Basic Auth settings."""
 

@@ -481,3 +481,70 @@ def test_media_ingest_service_start_stop(mock_config_repo: MagicMock) -> None:
     assert not service._is_running
     service._thread.join(timeout=1.0)
     assert not service._thread.is_alive()
+
+
+def test_reserve_upload_path_stages_hidden_file_in_incoming_dir(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+
+    staging_path = service.reserve_upload_path("IMG_0003.HEIC")
+
+    assert os.path.dirname(staging_path) == str(ingest_dirs["incoming"])
+    assert os.path.basename(staging_path).startswith(".")
+    assert staging_path.endswith(".IMG_0003.HEIC.part")
+
+
+def test_reserve_upload_path_strips_client_directories(mock_config_repo: MagicMock) -> None:
+    service = make_service(mock_config_repo)
+
+    staging_path = service.reserve_upload_path("..\\..\\etc/passwd.jpg")
+
+    assert staging_path.endswith(".passwd.jpg.part")
+
+
+@pytest.mark.parametrize("filename", ["", "   ", ".hidden.jpg", "upload.jpg.part", "dir/"])
+def test_reserve_upload_path_rejects_unusable_names(
+    mock_config_repo: MagicMock, filename: str
+) -> None:
+    service = make_service(mock_config_repo)
+
+    with pytest.raises(ValueError, match="Invalid upload filename"):
+        service.reserve_upload_path(filename)
+
+
+def test_complete_upload_publishes_and_queues(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    staging_path = service.reserve_upload_path("clip.mov")
+    Path(staging_path).write_bytes(b"video")
+
+    final_path = service.complete_upload(staging_path)
+
+    assert final_path == str(ingest_dirs["incoming"] / "clip.mov")
+    assert Path(final_path).read_bytes() == b"video"
+    assert not Path(staging_path).exists()
+    assert service.get_jobs()[0].state == INGEST_STATE_QUEUED
+
+
+def test_complete_upload_does_not_overwrite_pending_file(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    (ingest_dirs["incoming"] / "clip.mov").write_bytes(b"first")
+    staging_path = service.reserve_upload_path("clip.mov")
+    Path(staging_path).write_bytes(b"second")
+
+    final_path = service.complete_upload(staging_path)
+
+    assert final_path == str(ingest_dirs["incoming"] / "clip-1.mov")
+    assert (ingest_dirs["incoming"] / "clip.mov").read_bytes() == b"first"
+
+
+def test_is_enabled_reads_config(mock_config_repo: MagicMock) -> None:
+    service = make_service(mock_config_repo)
+    mock_config_repo.get_app_config_bool.return_value = False
+
+    assert service.is_enabled() is False
+    mock_config_repo.get_app_config_bool.assert_called_with("model.ingest_enabled", False)

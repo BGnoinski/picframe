@@ -16,6 +16,7 @@ import signal
 import subprocess
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
@@ -302,6 +303,58 @@ class MediaIngestService:
         if self._thread:
             self._thread.join(timeout=5.0)
         logger.info("MediaIngestService stopped.")
+
+    def is_enabled(self) -> bool:
+        """
+        Check whether media ingest is enabled in the configuration.
+
+        Returns:
+            bool: True if ``model.ingest_enabled`` is set.
+        """
+        return self._config_repo.get_app_config_bool("model.ingest_enabled", False)
+
+    def reserve_upload_path(self, filename: str) -> str:
+        """
+        Reserve a hidden staging path in the incoming directory for an upload.
+
+        The staging file is ignored by the scanner until ``complete_upload``
+        renames it, so a partially received upload is never processed.
+
+        Args:
+            filename: The client-supplied filename.
+
+        Returns:
+            str: The staging path to write the upload to.
+
+        Raises:
+            ValueError: If the filename is empty, hidden, or a staging name.
+        """
+        name = os.path.basename(filename.replace("\\", "/")).strip()
+        if not name or name.startswith(".") or name.endswith(PARTIAL_SUFFIX):
+            raise ValueError(f"Invalid upload filename '{filename}'")
+
+        incoming_dir = self._incoming_dir()
+        os.makedirs(incoming_dir, exist_ok=True)
+        return os.path.join(incoming_dir, f".{uuid.uuid4().hex}.{name}{PARTIAL_SUFFIX}")
+
+    def complete_upload(self, staging_path: str) -> str:
+        """
+        Publish a finished upload into the incoming directory.
+
+        Args:
+            staging_path: A path returned by ``reserve_upload_path``.
+
+        Returns:
+            str: The final path in the incoming directory.
+        """
+        directory, staging_name = os.path.split(staging_path)
+        # Strip the leading "." + uuid + "." and the trailing ".part".
+        name = staging_name.split(".", 2)[2][: -len(PARTIAL_SUFFIX)]
+        final_path = self._unique_path(directory, name)
+        os.replace(staging_path, final_path)
+        self._set_job(os.path.basename(final_path), INGEST_STATE_QUEUED)
+        logger.info(f"MediaIngestService: Received upload {os.path.basename(final_path)}")
+        return final_path
 
     def get_jobs(self) -> list[IngestJob]:
         """
