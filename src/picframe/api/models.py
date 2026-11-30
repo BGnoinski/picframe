@@ -42,6 +42,39 @@ class SystemServiceStatusResponse(BaseModel):
     message: str | None = None
 
 
+class NetworkStatusResponse(BaseModel):
+    """The host's active network connection."""
+
+    connected: bool = False
+    connection: str | None = None
+    device_type: str | None = None
+    wifi_available: bool = False
+
+
+class WifiNetworkDTO(BaseModel):
+    """A Wi-Fi network visible to the host."""
+
+    ssid: str
+    signal: int = Field(ge=0, le=100)
+    secured: bool
+    in_use: bool = False
+
+
+class WifiNetworksResponse(BaseModel):
+    """Wi-Fi networks visible to the host, strongest signal first."""
+
+    networks: list[WifiNetworkDTO] = Field(default_factory=list)
+
+
+class WifiConnectRequest(BaseModel):
+    """Request to connect the host to a Wi-Fi network."""
+
+    ssid: str = Field(min_length=1, max_length=32, description="Network name.")
+    password: str | None = Field(
+        default=None, max_length=63, description="Network password; omit for open networks."
+    )
+
+
 class BasicAuthConfigResponse(BaseModel):
     """Public shape of the plaintext Basic Auth settings."""
 

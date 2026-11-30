@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import subprocess
 from collections.abc import Iterable, Iterator
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, cast
 
@@ -54,6 +55,7 @@ from picframe.api.models import (
     MediaResponseDTO,
     MediaSelectionCountRequest,
     MediaSelectionCountResponse,
+    NetworkStatusResponse,
     OverlayDockLayoutUpdateResponse,
     OverlayPluginConfigResponse,
     OverlayPluginConfigUpdateResponse,
@@ -65,6 +67,8 @@ from picframe.api.models import (
     SystemErrorWebSocketMessage,
     SystemServiceStatusResponse,
     WebSocketCommandMessage,
+    WifiConnectRequest,
+    WifiNetworksResponse,
 )
 from picframe.core.events.dto import (
     Command,
@@ -75,6 +79,7 @@ from picframe.core.events.dto import (
     StateEvent,
 )
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
+from picframe.core.exceptions import NetworkError
 from picframe.core.models.overlay import (
     PluginDescriptor,
     effective_plugin_layout,
@@ -84,7 +89,7 @@ from picframe.core.models.overlay import (
     validate_plugin_layout,
 )
 from picframe.core.models.playlist import PlaylistCriteria
-from picframe.core.ports import IOverlayController, ISystemManager
+from picframe.core.ports import INetworkManager, IOverlayController, ISystemManager
 from picframe.core.repositories.interfaces import IConfigRepository, IMediaRepository
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
 from picframe.core.services.locale_utils import language_from_locale
@@ -142,6 +147,7 @@ OPENAPI_TAGS = [
     {"name": "Configuration", "description": "Runtime Picframe configuration endpoints."},
     {"name": "Media", "description": "Media selection helpers and media file serving."},
     {"name": "Hardware Inputs", "description": "GPIO button and PIR sensor configuration."},
+    {"name": "Network", "description": "Host network status and Wi-Fi connection."},
     {
         "name": "Overlay",
         "description": "WebKitGTK touch overlay plugin discovery and per-plugin config.",
@@ -175,6 +181,7 @@ AUTH_PROTECTED_API_PREFIXES = (
     "/api/filesystem",
     "/api/hardware-inputs",
     "/api/maintenance",
+    "/api/network",
     "/api/auth/config",
 )
 # Per-plugin overlay config/layout routes (`/api/overlay/plugins/<id>/config` and
@@ -1137,6 +1144,7 @@ def create_app(
     auth_store: BasicAuthStore | None = None,
     system_manager: ISystemManager | None = None,
     overlay_controller: IOverlayController | None = None,
+    network_manager: INetworkManager | None = None,
 ) -> FastAPI:
     """
     Create and configure the FastAPI application instance.
@@ -1602,6 +1610,67 @@ def create_app(
                 None if status == "active" else "Restart requires an active picframe.service."
             ),
         }
+
+    @app.get(
+        "/api/network/status",
+        response_model=NetworkStatusResponse,
+        tags=["Network"],
+        summary="Inspect the network connection",
+        description="Return the host's active network connection and whether Wi-Fi is usable.",
+    )
+    async def api_network_status() -> dict[str, Any]:
+        """Return the active network connection."""
+        if network_manager is None:
+            return {"connected": False}
+        return asdict(await asyncio.to_thread(network_manager.status))
+
+    @app.get(
+        "/api/network/wifi",
+        response_model=WifiNetworksResponse,
+        tags=["Network"],
+        summary="Scan for Wi-Fi networks",
+        description="Rescan and list visible Wi-Fi networks, strongest signal first.",
+        responses={
+            503: {"model": APIErrorResponse, "description": "Wi-Fi scanning is unavailable."}
+        },
+    )
+    async def api_network_wifi() -> dict[str, Any]:
+        """Scan for visible Wi-Fi networks."""
+        if network_manager is None:
+            raise HTTPException(status_code=503, detail="Network management is not available.")
+        try:
+            networks = await asyncio.to_thread(network_manager.scan_wifi)
+        except NetworkError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"networks": [asdict(network) for network in networks]}
+
+    @app.post(
+        "/api/network/wifi/connect",
+        response_model=StatusMessageResponse,
+        response_model_exclude_none=True,
+        tags=["Network"],
+        summary="Connect to a Wi-Fi network",
+        description=(
+            "Connect the host to a Wi-Fi network, saving it for future boots. Clients "
+            "connected over Wi-Fi may lose this connection while the network changes."
+        ),
+        responses={
+            **BAD_REQUEST_RESPONSE,
+            **VALIDATION_RESPONSE,
+            503: {"model": APIErrorResponse, "description": "Network management is unavailable."},
+        },
+    )
+    async def api_network_wifi_connect(request: WifiConnectRequest) -> dict[str, Any]:
+        """Connect the host to a Wi-Fi network."""
+        if network_manager is None:
+            raise HTTPException(status_code=503, detail="Network management is not available.")
+        try:
+            await asyncio.to_thread(
+                network_manager.connect_wifi, request.ssid, request.password or None
+            )
+        except NetworkError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        return {"status": "success", "message": f"Connected to {request.ssid}."}
 
     @app.post(
         "/api/system/restart-service",

@@ -13,6 +13,8 @@ from starlette.websockets import WebSocketDisconnect
 
 from picframe.api.app import _send_websocket_text, create_app, media_event_to_response_dto
 from picframe.core.events.dto import Command
+from picframe.core.exceptions import NetworkError
+from picframe.core.models.network import NetworkStatus, WifiNetwork
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
 from picframe.core.services.resource_paths import ResourcePaths
 from picframe.core.utils.video_frame_extractor import (
@@ -2710,3 +2712,146 @@ def test_websocket_state_dispatches_restart_playlist_command() -> None:
     assert any(
         isinstance(e, CommandEvent) and e.command == Command.RESTART_PLAYLIST for e in published
     ), f"expected RESTART_PLAYLIST command, got {published!r}"
+
+
+class FakeNetworkManager:
+    def __init__(
+        self,
+        networks: list[WifiNetwork] | None = None,
+        error: NetworkError | None = None,
+    ) -> None:
+        self.networks = networks or []
+        self.error = error
+        self.connect_calls: list[tuple[str, str | None]] = []
+
+    def status(self) -> NetworkStatus:
+        return NetworkStatus(
+            connected=True, connection="Home", device_type="wifi", wifi_available=True
+        )
+
+    def scan_wifi(self) -> list[WifiNetwork]:
+        if self.error is not None:
+            raise self.error
+        return self.networks
+
+    def connect_wifi(self, ssid: str, password: str | None = None) -> None:
+        self.connect_calls.append((ssid, password))
+        if self.error is not None:
+            raise self.error
+
+
+def test_api_network_status_reports_disconnected_without_manager(
+    client: "ASGITestClient",
+) -> None:
+    response = client.get("/api/network/status")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "connected": False,
+        "connection": None,
+        "device_type": None,
+        "wifi_available": False,
+    }
+
+
+def test_api_network_status_reports_active_connection() -> None:
+    app = create_app(cors_allowed_origins=["*"], network_manager=FakeNetworkManager())
+    client = ASGITestClient(app)
+
+    response = client.get("/api/network/status")
+
+    assert response.json() == {
+        "connected": True,
+        "connection": "Home",
+        "device_type": "wifi",
+        "wifi_available": True,
+    }
+
+
+def test_api_network_wifi_lists_networks() -> None:
+    manager = FakeNetworkManager(
+        networks=[
+            WifiNetwork(ssid="Home", signal=81, secured=True, in_use=True),
+            WifiNetwork(ssid="Cafe", signal=40, secured=False),
+        ]
+    )
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
+
+    response = client.get("/api/network/wifi")
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "networks": [
+            {"ssid": "Home", "signal": 81, "secured": True, "in_use": True},
+            {"ssid": "Cafe", "signal": 40, "secured": False, "in_use": False},
+        ]
+    }
+
+
+def test_api_network_wifi_reports_scan_failure() -> None:
+    manager = FakeNetworkManager(error=NetworkError("Wi-Fi is disabled"))
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
+
+    response = client.get("/api/network/wifi")
+
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Wi-Fi is disabled"
+
+
+def test_api_network_wifi_unavailable_without_manager(client: "ASGITestClient") -> None:
+    assert client.get("/api/network/wifi").status_code == 503
+    response = client.post("/api/network/wifi/connect", json={"ssid": "Home"})
+    assert response.status_code == 503
+
+
+def test_api_network_wifi_connect_passes_credentials() -> None:
+    manager = FakeNetworkManager()
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
+
+    response = client.post(
+        "/api/network/wifi/connect", json={"ssid": "Home", "password": "hunter22"}
+    )
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "success", "message": "Connected to Home."}
+    assert manager.connect_calls == [("Home", "hunter22")]
+
+
+def test_api_network_wifi_connect_reports_failure() -> None:
+    manager = FakeNetworkManager(error=NetworkError("Secrets were required, but not provided."))
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
+
+    response = client.post("/api/network/wifi/connect", json={"ssid": "Home", "password": "x"})
+
+    assert response.status_code == 400
+    assert "Secrets were required" in response.json()["detail"]
+
+
+def test_api_network_wifi_connect_rejects_empty_ssid() -> None:
+    manager = FakeNetworkManager()
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
+
+    response = client.post("/api/network/wifi/connect", json={"ssid": ""})
+
+    assert response.status_code == 422
+    assert manager.connect_calls == []
+
+
+def test_basic_auth_settings_scope_protects_network_routes(tmp_path: Path) -> None:
+    resource_paths = ResourcePaths.from_base_dir(tmp_path / "picframe")
+    app = create_app(
+        cors_allowed_origins=["*"],
+        resource_paths=resource_paths,
+        auth_store=BasicAuthStore(resource_paths),
+        network_manager=FakeNetworkManager(),
+    )
+    client = ASGITestClient(app)
+    client.put(
+        "/api/auth/config",
+        json={"scope": "settings", "username": "admin", "password": "secret"},
+    )
+
+    assert client.get("/api/network/status").status_code == 401
+    assert client.get("/api/network/wifi").status_code == 401
+    assert client.post("/api/network/wifi/connect", json={"ssid": "Home"}).status_code == 401
+    assert client.get("/api/network/status", headers=basic_auth()).status_code == 200
