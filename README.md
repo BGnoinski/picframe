@@ -42,6 +42,7 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - pluggable HTML widgets: Clock, Photo Info (+ GPS map), Photo Caption, Weather
   - per-plugin position, size, opacity, and idle-fade layout
 - Media ingest (off by default)
+  - upload photos and videos from a phone or computer browser on the Upload page
   - drop files into an incoming directory and they are moved into the library
   - videos the board cannot hardware decode are transcoded in the background
   - HDR phone video is tone mapped to SDR; transcoding backs off when the CPU is hot

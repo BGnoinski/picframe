@@ -655,6 +655,15 @@ Media ingest moves new files into the library without copying them into
     `~/.picframe/ingest-failed`) instead of being deleted, and the reason is
     logged.
 
+The **Upload** page in the web control plane (`/upload`) sends photos and
+videos straight from a phone or computer browser. On phones the file picker
+opens the camera roll. Uploads are streamed into `model.ingest_dir` and the page
+then shows each file's state: waiting, processing, paused while the CPU is
+hot, done, or failed with the reason. The page and its endpoints
+(`POST /api/ingest/upload`, `GET /api/ingest/jobs`) follow the Basic Auth scope
+like Remote: open under the `settings` scope and protected under `site`. The
+ingest settings are under Settings > Model > Uploads and media ingest.
+
 Transcoding runs one file at a time at low priority using `ffmpeg`, which the
 installer already provides. On a Raspberry Pi it is CPU-bound: expect several
 minutes per minute of video. Before each job the worker waits until the CPU is below
