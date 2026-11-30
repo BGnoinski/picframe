@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { sendAction, setVisiblePlugins, setOnScreenPlugins } from './bridge'
+import { sendAction, sendNetworkRequest, setVisiblePlugins, setOnScreenPlugins } from './bridge'
 
 beforeEach(() => {
   // Clean up any bridge left by a previous test
@@ -73,5 +73,35 @@ describe('setOnScreenPlugins', () => {
     })
     window.picframe = { send }
     expect(() => setOnScreenPlugins([])).not.toThrow()
+  })
+})
+
+describe('sendNetworkRequest', () => {
+  it('sends { action: "__network", plugin, ...request }', () => {
+    const send = vi.fn()
+    window.picframe = { send }
+    sendNetworkRequest('wifi', {
+      request_id: 'r1',
+      request: 'connect',
+      ssid: 'Home',
+      password: 'pw'
+    })
+    expect(send).toHaveBeenCalledWith({
+      action: '__network',
+      plugin: 'wifi',
+      request_id: 'r1',
+      request: 'connect',
+      ssid: 'Home',
+      password: 'pw'
+    })
+  })
+
+  it('catches a throw from send (does not propagate)', () => {
+    window.picframe = {
+      send: vi.fn(() => {
+        throw new Error('bridge down')
+      })
+    }
+    expect(() => sendNetworkRequest('wifi', { request_id: 'r1', request: 'scan' })).not.toThrow()
   })
 })

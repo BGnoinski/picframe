@@ -34,6 +34,15 @@ INPUT_ACTION_REBOOT_HOST = "reboot_host"
 INPUT_ACTION_SHUTDOWN_HOST = "shutdown_host"
 INPUT_ACTION_STOP = "stop"
 
+# Network requests the built-in Wi-Fi plugin may send through the shell bridge.
+# Only the plugin with this id is allowed to use the channel; requests from any
+# other plugin are dropped by the worker.
+WIFI_PLUGIN_ID = "wifi"
+NETWORK_REQUEST_STATUS = "status"
+NETWORK_REQUEST_SCAN = "scan"
+NETWORK_REQUEST_CONNECT = "connect"
+NETWORK_REQUESTS = (NETWORK_REQUEST_STATUS, NETWORK_REQUEST_SCAN, NETWORK_REQUEST_CONNECT)
+
 
 @dataclass(frozen=True)
 class OverlayIpcMessage:
@@ -111,6 +120,23 @@ class PlaybackStateChangedCommand(OverlayIpcMessage):
 
     state: str
     type: str = field(default="playback_state_changed", init=False)
+
+
+@dataclass(frozen=True)
+class NetworkResultCommand(OverlayIpcMessage):
+    """Return the result of a :class:`NetworkRequestEvent` to the worker.
+
+    The worker forwards it to the Wi-Fi plugin as ``picframe:data`` with the
+    key ``network``. ``data`` is the network status dict for ``status`` and
+    ``connect`` requests and a list of network dicts for ``scan``.
+    """
+
+    request_id: str
+    request: str
+    ok: bool
+    data: Any = None
+    error: str = ""
+    type: str = field(default="network_result", init=False)
 
 
 @dataclass(frozen=True)
@@ -226,12 +252,29 @@ class OnScreenPluginsChangedEvent(OverlayIpcMessage):
         return cls(**filtered)
 
 
+@dataclass(frozen=True)
+class NetworkRequestEvent(OverlayIpcMessage):
+    """A network request from the built-in Wi-Fi plugin.
+
+    ``request`` is one of :data:`NETWORK_REQUESTS`. ``ssid`` and ``password``
+    are only used by ``connect``; the password is excluded from ``repr`` so it
+    never reaches a log line.
+    """
+
+    request_id: str
+    request: str
+    ssid: str = ""
+    password: str = field(default="", repr=False)
+    type: str = field(default="network_request", init=False)
+
+
 _COMMAND_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "set_opacity": SetOpacityCommand,
     "set_config": SetConfigCommand,
     "reload": ReloadCommand,
     "media_changed": MediaChangedCommand,
     "playback_state_changed": PlaybackStateChangedCommand,
+    "network_result": NetworkResultCommand,
     "shutdown": ShutdownCommand,
 }
 
@@ -241,6 +284,7 @@ _EVENT_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "error": OverlayErrorEvent,
     "visible_plugins_changed": VisiblePluginsChangedEvent,
     "on_screen_plugins_changed": OnScreenPluginsChangedEvent,
+    "network_request": NetworkRequestEvent,
 }
 
 

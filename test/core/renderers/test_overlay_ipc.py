@@ -13,6 +13,8 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_TOGGLE,
     InputEvent,
     MediaChangedCommand,
+    NetworkRequestEvent,
+    NetworkResultCommand,
     OnScreenPluginsChangedEvent,
     OverlayErrorEvent,
     PlaybackStateChangedCommand,
@@ -192,3 +194,24 @@ def test_on_screen_plugins_changed_event_missing_field_defaults_empty() -> None:
     event = parse_overlay_ipc_message(json.dumps({"type": "on_screen_plugins_changed"}))
     assert isinstance(event, OnScreenPluginsChangedEvent)
     assert event.on_screen_plugins == ()
+
+
+def test_network_request_event_round_trips() -> None:
+    event = NetworkRequestEvent(request_id="r1", request="connect", ssid="Home", password="secret")
+    parsed = parse_overlay_ipc_message(event.to_json())
+    assert parsed == event
+    assert json.loads(event.to_json())["type"] == "network_request"
+
+
+def test_network_request_event_repr_hides_password() -> None:
+    event = NetworkRequestEvent(request_id="r1", request="connect", ssid="Home", password="secret")
+    assert "secret" not in repr(event)
+
+
+def test_network_result_command_round_trips() -> None:
+    cmd = NetworkResultCommand(
+        request_id="r1", request="scan", ok=True, data=[{"ssid": "Home", "signal": 80}]
+    )
+    parsed = parse_overlay_ipc_message(cmd.to_json())
+    assert parsed == cmd
+    assert json.loads(cmd.to_json())["type"] == "network_result"

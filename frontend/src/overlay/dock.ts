@@ -325,6 +325,23 @@ export class Dock {
     }
   }
 
+  /** Return the id of the mounted plugin whose iframe window is `source`, or
+   * `null`. The shell uses it to check which plugin posted a message before
+   * acting on it. */
+  pluginIdForWindow(source: MessageEventSource | null): string | null {
+    if (!source) return null
+    const frames = this.root.querySelectorAll<HTMLIFrameElement>(
+      `[id^="${PANEL_ID_PREFIX}"] iframe`
+    )
+    for (const frame of Array.from(frames)) {
+      if (frame.contentWindow === source) {
+        const panel = frame.closest<HTMLElement>(`[id^="${PANEL_ID_PREFIX}"]`)
+        return panel ? panel.id.slice(PANEL_ID_PREFIX.length) : null
+      }
+    }
+    return null
+  }
+
   /** Apply a full shell config (plugins + enabled/visible set + per-plugin config). */
   applyConfig(config: OverlayShellConfig): void {
     this.plugins = config._plugins ?? []
