@@ -111,6 +111,11 @@
 - Differential sync publishes `FileChangeEvent` directly; `MediaIndexerService` decides whether each file needs metadata extraction.
 - Monitor directory changes go through `IMediaMonitor.set_directories()` rather than direct mutable adapter state.
 
+## Display Schedule
+- `DisplayScheduleService` never touches the HAL; it publishes `DISPLAY_OFF`/`DISPLAY_ON` `CommandEvent`s and leaves power changes and the playback pause to `DisplayPowerManager`.
+- It publishes only when the scheduled state changes (edge-triggered), so manual display toggles from Remote, MQTT, or GPIO hold until the next scheduled switch. Enabling the schedule (including at startup) applies the current scheduled state once.
+- Times are local `HH:MM` strings in `viewer.display_on_time`/`viewer.display_off_time`, re-read on every check so Settings changes apply without a restart.
+
 ## Hardware Inputs
 - `HardwareInputService` translates HAL input events to payload-free `CommandEvent`s and reloads mappings after `hardware_inputs` config changes.
 - `IHardwareInput.configure()` is the HAL boundary for runtime GPIO mapping updates; Raspberry Pi GPIO details stay in the infrastructure adapter.

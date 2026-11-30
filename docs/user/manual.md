@@ -629,6 +629,22 @@ restarts the current playlist from the beginning with a single command
 *   **Reshuffle now** while shuffle is on — rebuilds a fresh shuffled order
     and plays the first item.
 
+### Display Schedule
+
+Picframe can turn the display off at night and back on in the morning. Set
+`viewer.display_schedule_enabled` to `true` and choose `viewer.display_off_time`
+and `viewer.display_on_time` as local `HH:MM` times (defaults `22:00` and
+`07:00`). Periods that cross midnight work as expected, and equal times leave
+the display on. The controls are in Settings next to the display output.
+
+The schedule uses the same display power path as Remote, MQTT, and GPIO
+inputs: the configured output (`viewer.display_hdmi`) is switched off and
+playback pauses until the display is turned back on. It only acts at the
+scheduled times, so turning the display on at night from Remote keeps it on
+until the next scheduled off time. When the schedule is enabled, including at
+startup, the current scheduled state is applied once, so a frame started at
+night turns its display off.
+
 ### Home Assistant / MQTT
 
 MQTT is optional. When `mqtt.use_mqtt` is enabled, the next-generation runtime
