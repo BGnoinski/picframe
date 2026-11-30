@@ -298,6 +298,13 @@ class ModelConfig(BaseModel):
     tags_filter: str = ""
     log_level: str = "WARNING"
     log_file: str = ""
+    ingest_enabled: bool = False
+    ingest_dir: str = "~/.picframe/incoming"
+    ingest_failed_dir: str = "~/.picframe/ingest-failed"
+    ingest_subdir: str = "uploads"
+    ingest_max_resolution: str = "1920x1080"
+    ingest_pause_temperature: float = 75.0
+    ingest_resume_temperature: float = 65.0
 
 
 class MqttConfig(BaseModel):

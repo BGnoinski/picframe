@@ -257,6 +257,27 @@
     "log_file": {
       "type": "string"
     },
+    "ingest_enabled": {
+      "type": "boolean"
+    },
+    "ingest_dir": {
+      "type": "string"
+    },
+    "ingest_failed_dir": {
+      "type": "string"
+    },
+    "ingest_subdir": {
+      "type": "string"
+    },
+    "ingest_max_resolution": {
+      "type": "string"
+    },
+    "ingest_pause_temperature": {
+      "type": "float"
+    },
+    "ingest_resume_temperature": {
+      "type": "float"
+    },
     "image_extensions": {
       "type": "array",
       "items": {

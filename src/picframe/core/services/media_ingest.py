@@ -245,7 +245,7 @@ class MediaIngestService:
         self,
         config_repository: IConfigRepository,
         thermal_sensor: IThermalSensor | None = None,
-        hardware_model: str = "",
+        hardware_model: str | None = None,
         probe: Callable[[str], dict[str, Any] | None] = probe_video,
         poll_interval: float = 2.0,
     ) -> None:
@@ -255,13 +255,16 @@ class MediaIngestService:
         Args:
             config_repository: The repository to fetch ingest configuration.
             thermal_sensor: Optional CPU temperature sensor used for back-off.
-            hardware_model: The ``/proc/device-tree/model`` string, or "" off-Pi.
+            hardware_model: The ``/proc/device-tree/model`` string. Read from the
+                device tree when None; "" means no Raspberry Pi model.
             probe: Callable returning ffprobe JSON for a video path.
             poll_interval: Seconds between scans of the incoming directory.
         """
         self._config_repo = config_repository
         self._thermal_sensor = thermal_sensor
-        self._hardware_model = hardware_model
+        self._hardware_model = (
+            hardware_model if hardware_model is not None else self._read_hardware_model()
+        )
         self._probe = probe
         self._poll_interval = poll_interval
         self._thread: threading.Thread | None = None
@@ -269,6 +272,14 @@ class MediaIngestService:
         self._lock = threading.Lock()
         self._jobs: dict[str, IngestJob] = {}
         self._last_sizes: dict[str, int] = {}
+
+    @staticmethod
+    def _read_hardware_model() -> str:
+        try:
+            with open("/proc/device-tree/model", "rb") as model_file:
+                return model_file.read().decode(errors="ignore").strip("\x00\n ")
+        except OSError:
+            return ""
 
     def start(self) -> None:
         """Start the background worker thread."""
