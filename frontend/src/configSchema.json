@@ -92,6 +92,15 @@
     "display_hdmi": {
       "type": "string"
     },
+    "display_schedule_enabled": {
+      "type": "boolean"
+    },
+    "display_on_time": {
+      "type": "string"
+    },
+    "display_off_time": {
+      "type": "string"
+    },
     "use_glx": {
       "type": "boolean"
     },

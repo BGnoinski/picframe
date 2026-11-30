@@ -958,6 +958,34 @@ function setBackgroundColor(event: Event) {
                   class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                 />
               </FieldRow>
+              <FieldRow
+                :label="formatLabel('display_schedule_enabled')"
+                :help="sectionHelp('viewer', 'display_schedule_enabled')"
+              >
+                <ToggleSwitch v-model="localConfig.viewer.display_schedule_enabled" />
+              </FieldRow>
+              <FieldRow
+                v-if="localConfig.viewer.display_schedule_enabled"
+                :label="formatLabel('display_off_time')"
+                :help="sectionHelp('viewer', 'display_off_time')"
+              >
+                <input
+                  v-model="localConfig.viewer.display_off_time"
+                  type="time"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
+              </FieldRow>
+              <FieldRow
+                v-if="localConfig.viewer.display_schedule_enabled"
+                :label="formatLabel('display_on_time')"
+                :help="sectionHelp('viewer', 'display_on_time')"
+              >
+                <input
+                  v-model="localConfig.viewer.display_on_time"
+                  type="time"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
+              </FieldRow>
             </SettingsSection>
 
             <SettingsSection

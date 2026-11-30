@@ -95,6 +95,9 @@ def run_picframe(
         config_repository=_config_repo,
         event_publisher=event_bus,
     )
+    from picframe.core.services.display_schedule import DisplayScheduleService
+
+    display_schedule_service = DisplayScheduleService(event_bus, _config_repo)
     from picframe.core.services.system_manager import SystemManager
 
     system_manager = SystemManager(event_bus, hal_adapters.system_manager)
@@ -293,6 +296,7 @@ def run_picframe(
         web_server.stop()
         mqtt_adapter.stop()
         hardware_input_service.stop()
+        display_schedule_service.stop()
         if wake_on_input_service is not None:
             wake_on_input_service.stop()
         logging_service.stop()
@@ -337,6 +341,9 @@ def run_picframe(
         logger.info("Starting Wake-on-Input Service...")
         wake_on_input_service.start()
 
+    logger.info("Starting Display Schedule Service...")
+    display_schedule_service.start()
+
     logger.info("Starting Playback Engine...")
     # engine.start() blocks until stopped
     try:
@@ -356,6 +363,7 @@ def run_picframe(
         image_processing_service.shutdown()
         mqtt_adapter.stop()
         hardware_input_service.stop()
+        display_schedule_service.stop()
         if wake_on_input_service is not None:
             wake_on_input_service.stop()
         web_server.stop()

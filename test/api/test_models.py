@@ -1,7 +1,18 @@
 import json
 from pathlib import Path
 
+import yaml
+
 from picframe.api.models import AppConfig
+
+
+def test_viewer_display_schedule_defaults_match_seed_config() -> None:
+    seed_path = Path(__file__).parents[2] / "src" / "picframe" / "config" / "default_config.yaml"
+    seed_viewer = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["viewer"]
+    viewer = AppConfig().viewer.model_dump()
+
+    for key in ("display_schedule_enabled", "display_on_time", "display_off_time"):
+        assert seed_viewer[key] == viewer[key], key
 
 
 def test_viewer_mat_images_preserves_boolean_disabled() -> None:
