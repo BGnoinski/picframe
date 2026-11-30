@@ -489,6 +489,24 @@
         "activatedBadge": "Im Remote sichtbar",
         "inactiveBadge": "In der Darstellung aktivieren, um im Remote anzuzeigen"
       }
+    },
+    "wifi": {
+      "title": "WLAN",
+      "description": "Netzwerkverbindung des Bilderrahmens anzeigen und mit einem WLAN verbinden.",
+      "notConnected": "Mit keinem Netzwerk verbunden.",
+      "connectedTo": "Verbunden mit {name} ({type}).",
+      "unknownNetwork": "einem unbenannten Netzwerk",
+      "unavailable": "Kein nutzbares WLAN-Geraet gefunden, oder die Netzwerkverwaltung ist auf diesem System nicht verfuegbar.",
+      "scan": "Nach Netzwerken suchen",
+      "scanning": "Suche...",
+      "inUse": "Verbunden",
+      "password": "Passwort",
+      "connect": "Mit {name} verbinden",
+      "connecting": "Verbinde...",
+      "switchWarning": "Wenn dieser Browser den Rahmen per WLAN erreicht, kann die Verbindung beim Netzwerkwechsel abbrechen. Danach mit dem neuen Netzwerk verbinden.",
+      "statusFailed": "Netzwerkstatus konnte nicht gelesen werden.",
+      "scanFailed": "WLAN-Suche fehlgeschlagen.",
+      "connectFailed": "Verbindung mit dem Netzwerk fehlgeschlagen."
     }
   },
   "config": {
