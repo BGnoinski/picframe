@@ -1380,6 +1380,83 @@ function setBackgroundColor(event: Event) {
             </SettingsSection>
 
             <SettingsSection
+              id="settings-model-media-ingest"
+              :title="t('settings.domain.mediaIngest')"
+              :description="t('settings.domain.mediaIngestDescription')"
+            >
+              <FieldRow
+                :label="formatLabel('ingest_enabled')"
+                :help="sectionHelp('model', 'ingest_enabled')"
+              >
+                <ToggleSwitch v-model="localConfig.model.ingest_enabled" />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('ingest_dir')"
+                :help="sectionHelp('model', 'ingest_dir')"
+              >
+                <PathPicker v-model="localConfig.model.ingest_dir" kind="directory" allow-missing />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('ingest_subdir')"
+                :help="sectionHelp('model', 'ingest_subdir')"
+              >
+                <input
+                  v-model="localConfig.model.ingest_subdir"
+                  type="text"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('ingest_failed_dir')"
+                :help="sectionHelp('model', 'ingest_failed_dir')"
+              >
+                <PathPicker
+                  v-model="localConfig.model.ingest_failed_dir"
+                  kind="directory"
+                  allow-missing
+                />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('ingest_max_resolution')"
+                :help="sectionHelp('model', 'ingest_max_resolution')"
+              >
+                <select
+                  v-model="localConfig.model.ingest_max_resolution"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option value="1280x720">1280x720</option>
+                  <option value="1920x1080">1920x1080</option>
+                  <option value="3840x2160">3840x2160</option>
+                  <option :value="localConfig.model.ingest_max_resolution">
+                    Custom: {{ localConfig.model.ingest_max_resolution }}
+                  </option>
+                </select>
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('ingest_pause_temperature')"
+                :help="sectionHelp('model', 'ingest_pause_temperature')"
+              >
+                <NumberField
+                  v-model="localConfig.model.ingest_pause_temperature"
+                  :min="40"
+                  :max="85"
+                  :step="1"
+                />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('ingest_resume_temperature')"
+                :help="sectionHelp('model', 'ingest_resume_temperature')"
+              >
+                <NumberField
+                  v-model="localConfig.model.ingest_resume_temperature"
+                  :min="30"
+                  :max="80"
+                  :step="1"
+                />
+              </FieldRow>
+            </SettingsSection>
+
+            <SettingsSection
               id="settings-model-playlist"
               :title="t('settings.domain.playlist')"
               :description="t('settings.domain.playlistDescription')"

@@ -12,6 +12,7 @@
   "nav": {
     "primary": "Primary navigation",
     "remote": "Remote",
+    "upload": "Upload",
     "appearance": "Appearance",
     "appearanceShort": "Look",
     "settings": "Settings",
@@ -161,6 +162,25 @@
       "collapse": "Collapse",
       "expand": "Expand {plugin}",
       "noPluginsDiscovered": "No overlay plugins discovered. Add plugin directories to the configured plugin folder, or enable the overlay in Settings."
+    }
+  },
+  "upload": {
+    "title": "Upload",
+    "description": "Send photos and videos from a phone or computer to the frame.",
+    "disabled": "Uploads are turned off. Enable media ingest in Settings.",
+    "choose": "Choose photos and videos",
+    "uploading": "Uploading... {percent}%",
+    "uploaded": "{count} files uploaded. They appear in the slideshow once processed.",
+    "failed": "Upload failed.",
+    "hint": "Videos are converted in the background when needed, which can take several minutes.",
+    "jobsTitle": "Recent uploads",
+    "empty": "No uploads yet.",
+    "states": {
+      "queued": "Waiting",
+      "processing": "Processing",
+      "paused": "Paused (CPU hot)",
+      "done": "Done",
+      "failed": "Failed"
     }
   },
   "appearance": {
@@ -346,6 +366,8 @@
       "rendererBackendDescription": "Low-level renderer files and backend options. Some changes require a Picframe service restart.",
       "mediaRoots": "Media roots",
       "mediaRootsDescription": "Folders and fallback files used by the media library.",
+      "mediaIngest": "Uploads and media ingest",
+      "mediaIngestDescription": "Accept uploads and move them into the library, converting video when needed.",
       "playlist": "Playlist",
       "playlistDescription": "Durable playlist ordering, reshuffle, and supported media extension settings.",
       "geocoding": "Geocoding",
@@ -577,7 +599,14 @@
       "log_level": "default=WARNING, could beDEBUG, INFO, WARNING, ERROR, CRITICAL",
       "log_file": "default=\"\" for debugging set this to the path to a file. NB logging messages will appended indefinitely so don't forget this. You will need to tidy it up later",
       "image_extensions": "List of image file extensions to include in the playlist.",
-      "video_extensions": "List of video file extensions to include in the playlist."
+      "video_extensions": "List of video file extensions to include in the playlist.",
+      "ingest_enabled": "default=False, Watch ingest_dir and the Upload page for new photos and videos and move them into the library.",
+      "ingest_dir": "default=~/.picframe/incoming, Incoming directory. Files copied or uploaded here are picked up once they finish copying.",
+      "ingest_subdir": "default=uploads, Subdirectory of pic_dir that ingested files are moved into. Leave empty to use pic_dir itself.",
+      "ingest_failed_dir": "default=~/.picframe/ingest-failed, Files that cannot be used are moved here instead of being deleted.",
+      "ingest_max_resolution": "default=1920x1080, Upper bound for converted video. Output also stays within this board's hardware decode limit.",
+      "ingest_pause_temperature": "default=75.0, CPU temperature in degrees Celsius at which video conversion pauses.",
+      "ingest_resume_temperature": "default=65.0, CPU temperature in degrees Celsius at which paused video conversion resumes."
     },
     "mqtt": {
       "_title": "Mqtt",

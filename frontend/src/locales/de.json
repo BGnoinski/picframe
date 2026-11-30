@@ -12,6 +12,7 @@
   "nav": {
     "primary": "Hauptnavigation",
     "remote": "Fernbedienung",
+    "upload": "Hochladen",
     "appearance": "Darstellung",
     "appearanceShort": "Optik",
     "settings": "Einstellungen",
@@ -161,6 +162,25 @@
       "collapse": "Einklappen",
       "expand": "{plugin} ausklappen",
       "noPluginsDiscovered": "Keine Overlay-Plugins gefunden. Fügen Sie Plugin-Verzeichnisse zum konfigurierten Plugin-Ordner hinzu oder aktivieren Sie das Overlay in den Einstellungen."
+    }
+  },
+  "upload": {
+    "title": "Hochladen",
+    "description": "Fotos und Videos vom Handy oder Computer an den Bilderrahmen senden.",
+    "disabled": "Uploads sind ausgeschaltet. Aktiviere den Medienimport in den Einstellungen.",
+    "choose": "Fotos und Videos senden",
+    "uploading": "Wird hochgeladen... {percent}%",
+    "uploaded": "{count} Dateien hochgeladen. Sie erscheinen nach der Verarbeitung in der Diashow.",
+    "failed": "Hochladen fehlgeschlagen.",
+    "hint": "Videos werden bei Bedarf im Hintergrund umgewandelt. Das kann einige Minuten dauern.",
+    "jobsTitle": "Letzte Uploads",
+    "empty": "Noch keine Uploads.",
+    "states": {
+      "queued": "Wartet",
+      "processing": "In Arbeit",
+      "paused": "Pausiert (CPU warm)",
+      "done": "Fertig",
+      "failed": "Fehlgeschlagen"
     }
   },
   "appearance": {
@@ -346,6 +366,8 @@
       "rendererBackendDescription": "Niedrige Renderer-Dateien und Backend-Optionen. Einige Änderungen benötigen einen Neustart des Picframe-Dienstes.",
       "mediaRoots": "Medienquellen",
       "mediaRootsDescription": "Ordner und Fallback-Dateien, die von der Medienbibliothek verwendet werden.",
+      "mediaIngest": "Uploads und Medienimport",
+      "mediaIngestDescription": "Uploads annehmen und in die Bibliothek verschieben, Videos bei Bedarf umwandeln.",
       "playlist": "Playlist",
       "playlistDescription": "Dauerhafte Playlist-Sortierung, Neu-Mischung und unterstützte Medienerweiterungen.",
       "geocoding": "Geocoding",
@@ -577,7 +599,14 @@
       "log_level": "default=WARNING, could beDEBUG, INFO, WARNING, ERROR, CRITICAL",
       "log_file": "default=\"\" for debugging set this to the path to a file. NB logging messages will appended indefinitely so don't forget this. You will need to tidy it up later",
       "image_extensions": "Liste der Bild-Dateierweiterungen, die in die Playlist aufgenommen werden sollen.",
-      "video_extensions": "Liste der Video-Dateierweiterungen, die in die Playlist aufgenommen werden sollen."
+      "video_extensions": "Liste der Video-Dateierweiterungen, die in die Playlist aufgenommen werden sollen.",
+      "ingest_enabled": "default=False, ingest_dir und die Upload-Seite auf neue Fotos und Videos pruefen und in die Bibliothek verschieben.",
+      "ingest_dir": "default=~/.picframe/incoming, Eingangsverzeichnis. Hierher kopierte oder hochgeladene Dateien werden nach dem Kopieren verarbeitet.",
+      "ingest_subdir": "default=uploads, Unterverzeichnis von pic_dir, in das importierte Dateien verschoben werden. Leer lassen, um pic_dir selbst zu verwenden.",
+      "ingest_failed_dir": "default=~/.picframe/ingest-failed, Nicht verwendbare Dateien werden hierher verschoben statt geloescht.",
+      "ingest_max_resolution": "default=1920x1080, Obergrenze fuer umgewandelte Videos. Die Ausgabe bleibt auch innerhalb der Hardware-Dekodiergrenze dieses Boards.",
+      "ingest_pause_temperature": "default=75.0, CPU-Temperatur in Grad Celsius, bei der die Videoumwandlung pausiert.",
+      "ingest_resume_temperature": "default=65.0, CPU-Temperatur in Grad Celsius, bei der die pausierte Videoumwandlung fortgesetzt wird."
     },
     "mqtt": {
       "_title": "Mqtt",
