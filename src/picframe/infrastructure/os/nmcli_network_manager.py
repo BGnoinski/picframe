@@ -1,0 +1,202 @@
+"""
+NetworkManager (nmcli) Adapter.
+
+This module provides the `NmcliNetworkManager` class, which implements the
+`INetworkManager` interface by running ``nmcli`` in terse mode. Raspberry Pi
+OS Bookworm and later manage networking with NetworkManager.
+"""
+
+import logging
+import shutil
+import subprocess
+
+from picframe.core.exceptions import NetworkError
+from picframe.core.models.network import NetworkStatus, WifiNetwork
+from picframe.core.ports import INetworkManager
+
+logger = logging.getLogger(__name__)
+
+NMCLI_TIMEOUT_SECONDS = 30.0
+# nmcli waits up to this long for the connection to activate; keep the
+# subprocess timeout above it.
+CONNECT_WAIT_SECONDS = 45
+CONNECT_TIMEOUT_SECONDS = CONNECT_WAIT_SECONDS + 15.0
+
+
+def split_terse_line(line: str) -> list[str]:
+    """
+    Split one line of ``nmcli --terse`` output into fields.
+
+    nmcli separates fields with ``:`` and escapes literal ``:`` and ``\\``
+    inside values with a backslash.
+
+    Args:
+        line: A single output line.
+
+    Returns:
+        list[str]: The unescaped field values.
+    """
+    fields: list[str] = []
+    current: list[str] = []
+    escaped = False
+    for char in line:
+        if escaped:
+            current.append(char)
+            escaped = False
+        elif char == "\\":
+            escaped = True
+        elif char == ":":
+            fields.append("".join(current))
+            current = []
+        else:
+            current.append(char)
+    fields.append("".join(current))
+    return fields
+
+
+class NmcliNetworkManager(INetworkManager):
+    """
+    Implementation of INetworkManager backed by the nmcli command line tool.
+    """
+
+    def __init__(self, nmcli_path: str | None = None) -> None:
+        """
+        Initialize the NmcliNetworkManager.
+
+        Args:
+            nmcli_path: Path to nmcli. Resolved from PATH when None.
+        """
+        self._nmcli = nmcli_path or shutil.which("nmcli") or "nmcli"
+        logger.info(f"NmcliNetworkManager initialized using {self._nmcli}.")
+
+    @staticmethod
+    def is_available() -> bool:
+        """Probe whether nmcli is installed."""
+        return shutil.which("nmcli") is not None
+
+    def _run(self, args: list[str], timeout: float = NMCLI_TIMEOUT_SECONDS) -> str:
+        try:
+            result = subprocess.run(
+                [self._nmcli, *args],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+        except subprocess.CalledProcessError as e:
+            detail = (e.stderr or "").strip() or f"exit code {e.returncode}"
+            raise NetworkError(detail) from e
+        except subprocess.TimeoutExpired as e:
+            raise NetworkError("nmcli timed out") from e
+        except OSError as e:
+            raise NetworkError(f"nmcli could not be run: {e}") from e
+        return result.stdout
+
+    def status(self) -> NetworkStatus:
+        """
+        Report the active network connection.
+
+        Returns:
+            NetworkStatus: The current connection state; disconnected if
+                           nmcli is unavailable.
+        """
+        try:
+            output = self._run(["--terse", "--fields", "TYPE,STATE,CONNECTION", "device", "status"])
+        except NetworkError as e:
+            logger.warning(f"NmcliNetworkManager: Could not read device status: {e}")
+            return NetworkStatus(connected=False)
+
+        wifi_available = False
+        active: list[tuple[str, str]] = []
+        for line in output.splitlines():
+            fields = split_terse_line(line)
+            if len(fields) < 3:
+                continue
+            device_type, state, connection = fields[0], fields[1], fields[2]
+            if device_type == "wifi" and state != "unavailable":
+                wifi_available = True
+            if state == "connected" and device_type in ("wifi", "ethernet"):
+                active.append((device_type, connection))
+
+        if not active:
+            return NetworkStatus(connected=False, wifi_available=wifi_available)
+        # Prefer reporting Wi-Fi, which is what the user can change here.
+        device_type, connection = sorted(active, key=lambda item: item[0] != "wifi")[0]
+        return NetworkStatus(
+            connected=True,
+            connection=connection or None,
+            device_type=device_type,
+            wifi_available=wifi_available,
+        )
+
+    def scan_wifi(self) -> list[WifiNetwork]:
+        """
+        List Wi-Fi networks visible to the host.
+
+        Returns:
+            list[WifiNetwork]: One entry per SSID, strongest signal first.
+                               Hidden networks (empty SSID) are omitted.
+
+        Raises:
+            NetworkError: If nmcli fails.
+        """
+        output = self._run(
+            [
+                "--terse",
+                "--fields",
+                "IN-USE,SSID,SIGNAL,SECURITY",
+                "device",
+                "wifi",
+                "list",
+                "--rescan",
+                "yes",
+            ]
+        )
+        networks: dict[str, WifiNetwork] = {}
+        for line in output.splitlines():
+            fields = split_terse_line(line)
+            if len(fields) < 4 or not fields[1]:
+                continue
+            in_use, ssid, signal_text, security = fields[0], fields[1], fields[2], fields[3]
+            try:
+                signal = int(signal_text)
+            except ValueError:
+                signal = 0
+            network = WifiNetwork(
+                ssid=ssid,
+                signal=signal,
+                secured=security not in ("", "--"),
+                in_use=in_use.strip() == "*",
+            )
+            existing = networks.get(ssid)
+            if existing is None:
+                networks[ssid] = network
+            else:
+                # Several access points can share one SSID; keep the strongest
+                # and remember if any of them is the active one.
+                strongest = network if network.signal > existing.signal else existing
+                networks[ssid] = WifiNetwork(
+                    ssid=ssid,
+                    signal=strongest.signal,
+                    secured=strongest.secured,
+                    in_use=existing.in_use or network.in_use,
+                )
+        return sorted(networks.values(), key=lambda n: (-n.signal, n.ssid.lower()))
+
+    def connect_wifi(self, ssid: str, password: str | None = None) -> None:
+        """
+        Connect to a Wi-Fi network, creating a saved connection if needed.
+
+        Args:
+            ssid: The network name.
+            password: The network password, or None for open networks.
+
+        Raises:
+            NetworkError: If the connection could not be activated.
+        """
+        args = ["--wait", str(CONNECT_WAIT_SECONDS), "device", "wifi", "connect", ssid]
+        if password:
+            args += ["password", password]
+        logger.info(f"NmcliNetworkManager: Connecting to Wi-Fi network '{ssid}'.")
+        self._run(args, timeout=CONNECT_TIMEOUT_SECONDS)
+        logger.info(f"NmcliNetworkManager: Connected to Wi-Fi network '{ssid}'.")

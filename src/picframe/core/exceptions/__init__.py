@@ -22,3 +22,9 @@ class MediaProcessingError(PicframeError):
     """
 
     pass
+
+
+class NetworkError(PicframeError):
+    """Errors reported while changing the host network configuration."""
+
+    pass
