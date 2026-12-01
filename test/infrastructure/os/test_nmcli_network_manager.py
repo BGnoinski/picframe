@@ -244,3 +244,13 @@ def test_run_raises_on_timeout(mock_run: Any) -> None:
 
     with pytest.raises(NetworkError, match="timed out"):
         NmcliNetworkManager("/usr/bin/nmcli").scan_wifi()
+
+
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_run_tolerates_non_utf8_output(mock_run: Any) -> None:
+    mock_run.return_value = completed(" :Caf\ufffd:50:WPA2\n")
+
+    networks = NmcliNetworkManager("/usr/bin/nmcli").scan_wifi()
+
+    assert networks[0].ssid == "Caf\ufffd"
+    assert mock_run.call_args.kwargs["errors"] == "replace"

@@ -662,7 +662,11 @@ endpoints (`/api/network/...`) are protected under both the `settings` and
 *   The password is passed to `nmcli` on its command line, so it is briefly
     visible to other local users in the process list while connecting.
 *   If the browser reaches the frame over Wi-Fi, it may lose the connection
-    while the frame switches networks. Reconnect to the new network afterwards.
+    while the frame switches networks. Reconnect to the new network afterwards;
+    the page says so when the frame stops answering mid-switch.
+*   The connect endpoint refuses requests sent by a web page on another host,
+    so a site open in someone's browser cannot move the frame to another
+    network.
 
 For a frame that will be set up somewhere else, the simplest path is to enter
 the destination Wi-Fi in Raspberry Pi Imager when writing the SD card. For
