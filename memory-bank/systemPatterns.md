@@ -113,11 +113,13 @@
 - Monitor directory changes go through `IMediaMonitor.set_directories()` rather than direct mutable adapter state.
 
 ## Media Ingest
+- `POST /api/ingest/upload` validates every name first (no control characters, at most 200 bytes so staged names fit NAME_MAX), copies each file to its hidden staging path in a worker thread, and only queues the batch once every file is written; on a write failure all staging files are removed.
 - `/upload` and `/api/ingest/*` are public under the `settings` auth scope unless `model.ingest_upload_auth` is set; the auth middleware asks `MediaIngestService.is_upload_auth_required()` only for those paths.
 - `MediaIngestService` polls `model.ingest_dir` and treats a file as complete once its size is unchanged between scans; hidden and `.part` files are ignored.
-- Publishing is atomic from the media monitor's point of view: output is written or moved to a hidden `.part` file in `pic_dir/<model.ingest_subdir>` and renamed into place. Unusable files move to `model.ingest_failed_dir`; nothing is deleted on failure.
+- Publishing is atomic from the media monitor's point of view: within one filesystem the file is renamed into place; across filesystems, and for transcodes, output is written to a hidden `.part` file in `pic_dir/<model.ingest_subdir>` and renamed into place, and the source is removed only afterwards. Stale `.part` files are swept when the worker starts (incoming ones only once an hour old, since an upload may be in progress). Unusable files move to `model.ingest_failed_dir`; nothing is deleted on failure.
+- Unexpected errors on a file are retried `MAX_ATTEMPTS` times and then the file is moved aside; a missing ffprobe/ffmpeg (`IngestRetryLater`) keeps the file queued instead. ffprobe has a timeout; ffmpeg's stderr goes to a temp file (a pipe drained only at exit can fill and block it) and ffmpeg is always resumed and stopped, then killed if needed, when the job ends.
 - `MediaIngestPlanner` reuses `PlaybackPolicy` (decoder availability assumed) and `RPI_HARDWARE_DECODE_LIMITS`, so ingest and playback agree on what each Pi model can play. HDR (HLG/PQ) and 10-bit sources are always transcoded to 8-bit SDR.
-- Transcodes run one at a time under `nice`; the worker waits for the CPU to cool below `model.ingest_pause_temperature` before a job and SIGSTOPs/SIGCONTs ffmpeg around the pause/resume thresholds during one. Temperature comes from the `IThermalSensor` HAL port.
+- Transcodes run one at a time at a lower priority (`os.setpriority`, not `preexec_fn`, which is unsafe in a threaded process); the worker waits for the CPU to cool below `model.ingest_pause_temperature` before a job and SIGSTOPs/SIGCONTs ffmpeg around the pause/resume thresholds during one. Temperature comes from the `IThermalSensor` HAL port.
 
 ## Display Schedule
 - `DisplayScheduleService` never touches the HAL; it publishes `DISPLAY_OFF`/`DISPLAY_ON` `CommandEvent`s and leaves power changes and the playback pause to `DisplayPowerManager`.

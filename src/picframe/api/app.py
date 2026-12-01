@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import mimetypes
+import shutil
 import subprocess
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
@@ -1149,6 +1150,13 @@ def _install_openapi_documentation(app: FastAPI) -> None:
     app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
+def _save_upload_file(upload: UploadFile, staging_path: str) -> None:
+    """Copy an uploaded file to its staging path (blocking; run in a thread)."""
+    upload.file.seek(0)
+    with open(staging_path, "wb") as staging_file:
+        shutil.copyfileobj(upload.file, staging_file, UPLOAD_CHUNK_SIZE)
+
+
 def create_app(
     cors_allowed_origins: list[str],
     event_publisher: IEventPublisher | None = None,
@@ -1673,7 +1681,7 @@ def create_app(
     async def api_ingest_upload(
         files: list[UploadFile] = File(..., description="Photos and videos to ingest."),
     ) -> dict[str, Any]:
-        """Stream uploaded files into the media ingest incoming directory."""
+        """Save uploaded files into the media ingest incoming directory."""
         if media_ingest_service is None or not media_ingest_service.is_enabled():
             raise HTTPException(status_code=503, detail="Media ingest is not enabled.")
 
@@ -1685,17 +1693,32 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+        # Write every file before queueing any of them, so a failed batch leaves
+        # nothing behind and can simply be retried. The copy runs in a thread to
+        # keep slow SD-card writes off the event loop.
+        try:
+            for upload, staging_path in zip(files, staging_paths, strict=True):
+                await asyncio.to_thread(_save_upload_file, upload, staging_path)
+        except BaseException as exc:
+            for staging_path in staging_paths:
+                Path(staging_path).unlink(missing_ok=True)
+            if isinstance(exc, OSError):
+                logger.error(f"Failed to save upload {upload.filename!r}: {exc}")
+                raise HTTPException(status_code=500, detail="Could not save upload.") from exc
+            raise
+
         saved: list[str] = []
         for upload, staging_path in zip(files, staging_paths, strict=True):
             try:
-                with open(staging_path, "wb") as staging_file:
-                    while chunk := await upload.read(UPLOAD_CHUNK_SIZE):
-                        staging_file.write(chunk)
+                saved.append(Path(media_ingest_service.complete_upload(staging_path)).name)
             except OSError as exc:
-                Path(staging_path).unlink(missing_ok=True)
-                logger.error(f"Failed to save upload {upload.filename}: {exc}")
-                raise HTTPException(status_code=500, detail="Could not save upload.") from exc
-            saved.append(Path(media_ingest_service.complete_upload(staging_path)).name)
+                for remaining_path in staging_paths[len(saved) :]:
+                    Path(remaining_path).unlink(missing_ok=True)
+                logger.error(f"Failed to queue upload {upload.filename!r}: {exc}")
+                detail = "Could not save upload."
+                if saved:
+                    detail += f" Already saved: {', '.join(saved)}."
+                raise HTTPException(status_code=500, detail=detail) from exc
 
         return {"status": "success", "files": saved}
 

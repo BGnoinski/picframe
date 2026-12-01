@@ -31,6 +31,7 @@ class LinuxThermalSensor(IThermalSensor):
             thermal_root: The sysfs directory containing ``thermal_zone*`` entries.
         """
         self._temp_path = self._select_zone_temp_path(thermal_root)
+        self._last_error: str | None = None
         if self._temp_path:
             logger.info(f"LinuxThermalSensor initialized using {self._temp_path}.")
         else:
@@ -80,7 +81,12 @@ class LinuxThermalSensor(IThermalSensor):
         try:
             with open(self._temp_path) as f:
                 # sysfs reports millidegrees Celsius.
-                return int(f.read().strip()) / 1000.0
+                celsius = int(f.read().strip()) / 1000.0
         except (OSError, ValueError) as e:
-            logger.warning(f"LinuxThermalSensor: Could not read {self._temp_path}: {e}")
+            # Callers poll every second, so only log when the error changes.
+            if str(e) != self._last_error:
+                logger.warning(f"LinuxThermalSensor: Could not read {self._temp_path}: {e}")
+                self._last_error = str(e)
             return None
+        self._last_error = None
+        return celsius

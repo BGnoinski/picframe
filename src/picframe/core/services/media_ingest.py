@@ -8,12 +8,14 @@ worker runs one job at a time and backs off while the CPU is hot so long
 transcodes do not push the board into thermal throttling.
 """
 
+import errno
 import json
 import logging
 import os
 import shutil
 import signal
 import subprocess
+import tempfile
 import threading
 import time
 import uuid
@@ -50,6 +52,23 @@ INGEST_STATE_FAILED = "failed"
 DEFAULT_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".heic", ".heif"]
 DEFAULT_VIDEO_EXTENSIONS = [".mp4", ".mkv", ".flv", ".mov", ".avi", ".webm", ".hevc"]
 PARTIAL_SUFFIX = ".part"
+# Upload names are staged with a prefix and suffix; keep the result under NAME_MAX.
+MAX_UPLOAD_NAME_BYTES = 200
+PROBE_TIMEOUT_SECONDS = 120.0
+FFMPEG_NICENESS = 10
+FFMPEG_STOP_TIMEOUT_SECONDS = 10.0
+# Attempts per file before an unexpected error moves it to the failed directory.
+MAX_ATTEMPTS = 3
+ERROR_BACKOFF_SECONDS = 5.0
+# Wait before retrying when a required tool such as ffmpeg is missing.
+RETRY_LATER_SECONDS = 60.0
+# Partial files in the incoming directory younger than this may still be uploading.
+STALE_PARTIAL_SECONDS = 3600.0
+MAX_ERROR_LENGTH = 500
+
+
+class IngestRetryLater(Exception):
+    """A file cannot be processed yet for a reason unrelated to the file itself."""
 
 
 @dataclass(frozen=True)
@@ -79,12 +98,15 @@ def probe_video(filepath: str) -> dict[str, Any] | None:
         filepath: The absolute path to the video file.
 
     Returns:
-        dict | None: The parsed ffprobe JSON, or None if probing failed.
+        dict | None: The parsed ffprobe JSON, or None if the file could not be probed.
+
+    Raises:
+        IngestRetryLater: If ffprobe is not installed.
     """
     cmd = [
         "ffprobe",
         "-v",
-        "quiet",
+        "error",
         "-print_format",
         "json",
         "-show_format",
@@ -92,11 +114,22 @@ def probe_video(filepath: str) -> dict[str, Any] | None:
         filepath,
     ]
     try:
-        result = subprocess.run(cmd, capture_output=True, text=True, check=True)
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, check=True, timeout=PROBE_TIMEOUT_SECONDS
+        )
         probe_data: dict[str, Any] = json.loads(result.stdout)
         return probe_data
-    except (subprocess.CalledProcessError, json.JSONDecodeError, FileNotFoundError) as e:
-        logger.warning("MediaIngest: ffprobe failed for %s: %s", filepath, e)
+    except FileNotFoundError as e:
+        raise IngestRetryLater("ffprobe is not installed") from e
+    except subprocess.CalledProcessError as e:
+        detail = (e.stderr or "").strip()[-MAX_ERROR_LENGTH:] or f"exit code {e.returncode}"
+        logger.warning(f"MediaIngestService: ffprobe failed for {filepath}: {detail}")
+        return None
+    except subprocess.TimeoutExpired:
+        logger.warning(f"MediaIngestService: ffprobe timed out for {filepath}")
+        return None
+    except json.JSONDecodeError as e:
+        logger.warning(f"MediaIngestService: ffprobe returned invalid JSON for {filepath}: {e}")
         return None
 
 
@@ -273,6 +306,10 @@ class MediaIngestService:
         self._lock = threading.Lock()
         self._jobs: dict[str, IngestJob] = {}
         self._last_sizes: dict[str, int] = {}
+        self._attempts: dict[str, int] = {}
+        # Files that failed and could not be moved aside; skipped until restart.
+        self._abandoned: set[str] = set()
+        self._partials_swept = False
 
     @staticmethod
     def _read_hardware_model() -> str:
@@ -301,7 +338,8 @@ class MediaIngestService:
 
         self._is_running = False
         if self._thread:
-            self._thread.join(timeout=5.0)
+            # Allow a running ffmpeg time to exit before giving up on the thread.
+            self._thread.join(timeout=FFMPEG_STOP_TIMEOUT_SECONDS + 5.0)
         logger.info("MediaIngestService stopped.")
 
     def is_enabled(self) -> bool:
@@ -336,11 +374,18 @@ class MediaIngestService:
             str: The staging path to write the upload to.
 
         Raises:
-            ValueError: If the filename is empty, hidden, or a staging name.
+            ValueError: If the filename is empty, hidden, a staging name, too
+                long, or contains control characters.
         """
         name = os.path.basename(filename.replace("\\", "/")).strip()
-        if not name or name.startswith(".") or name.endswith(PARTIAL_SUFFIX):
-            raise ValueError(f"Invalid upload filename '{filename}'")
+        if (
+            not name
+            or name.startswith(".")
+            or name.endswith(PARTIAL_SUFFIX)
+            or any(ord(char) < 32 or ord(char) == 127 for char in name)
+            or len(name.encode("utf-8", errors="surrogateescape")) > MAX_UPLOAD_NAME_BYTES
+        ):
+            raise ValueError(f"Invalid upload filename {filename!r}")
 
         incoming_dir = self._incoming_dir()
         os.makedirs(incoming_dir, exist_ok=True)
@@ -417,17 +462,99 @@ class MediaIngestService:
                     time.sleep(self._poll_interval)
                     continue
 
+                if not self._partials_swept:
+                    self._remove_stale_partials()
+                    self._partials_swept = True
+
                 ready = self._scan_incoming()
                 if not ready:
                     time.sleep(self._poll_interval)
                     continue
 
-                self._process_file(ready[0])
+                self._process_next(ready[0])
 
             except Exception as e:
                 logger.error(f"MediaIngestService error: {e}", exc_info=True)
                 # Sleep briefly on error to prevent tight loop
-                time.sleep(5.0)
+                time.sleep(ERROR_BACKOFF_SECONDS)
+
+    def _process_next(self, path: str) -> None:
+        """
+        Process one incoming file, retrying or setting it aside on errors.
+
+        Unexpected errors (a full disk, a permission problem) are retried a few
+        times and then the file is moved to the failed directory, so one bad
+        file cannot block the queue or be retried forever. A missing tool is
+        not the file's fault, so the file stays queued until the tool appears.
+        """
+        filename = os.path.basename(path)
+        try:
+            self._process_file(path)
+        except IngestRetryLater as e:
+            with self._lock:
+                job = self._jobs.get(filename)
+            if job is None or job.message != str(e):
+                logger.warning(f"MediaIngestService: Cannot process {filename} yet: {e}")
+            self._set_job(filename, INGEST_STATE_QUEUED, str(e))
+            self._sleep_while_running(RETRY_LATER_SECONDS)
+            return
+        except Exception as e:
+            attempts = self._attempts.get(path, 0) + 1
+            if attempts < MAX_ATTEMPTS:
+                self._attempts[path] = attempts
+                logger.warning(
+                    f"MediaIngestService: {filename} failed (attempt {attempts} of "
+                    f"{MAX_ATTEMPTS}): {e}"
+                )
+                self._set_job(filename, INGEST_STATE_QUEUED, f"Retrying after error: {e}")
+                self._sleep_while_running(ERROR_BACKOFF_SECONDS)
+                return
+            self._attempts.pop(path, None)
+            logger.error(f"MediaIngestService: Giving up on {filename}: {e}", exc_info=True)
+            try:
+                self._fail(path, f"Could not be processed: {e}")
+            except OSError as move_error:
+                logger.error(f"MediaIngestService: Could not move {filename} aside: {move_error}")
+                self._abandoned.add(path)
+                self._set_job(filename, INGEST_STATE_FAILED, f"Could not be processed: {e}")
+            return
+        self._attempts.pop(path, None)
+
+    def _sleep_while_running(self, seconds: float) -> None:
+        """Sleep for up to seconds, returning early when the service stops."""
+        for _ in range(max(1, round(seconds / 0.5))):
+            if not self._is_running:
+                return
+            time.sleep(0.5)
+
+    def _remove_stale_partials(self) -> None:
+        """
+        Delete partial files left behind by an interrupted upload or job.
+
+        Partial files in the destination directory are only written by this
+        worker, which has not started a job yet, so they are all stale. Partial
+        files in the incoming directory may belong to an upload in progress and
+        are only removed once they are old.
+        """
+        now = time.time()
+        for directory, min_age in (
+            (self._destination_dir(), 0.0),
+            (self._incoming_dir(), STALE_PARTIAL_SECONDS),
+        ):
+            try:
+                entries = list(os.scandir(directory))
+            except FileNotFoundError:
+                continue
+            for entry in entries:
+                if not (entry.name.startswith(".") and entry.name.endswith(PARTIAL_SUFFIX)):
+                    continue
+                try:
+                    if not entry.is_file() or now - entry.stat().st_mtime < min_age:
+                        continue
+                    os.remove(entry.path)
+                    logger.info(f"MediaIngestService: Removed stale partial file {entry.path}")
+                except OSError as e:
+                    logger.warning(f"MediaIngestService: Could not remove {entry.path}: {e}")
 
     def _scan_incoming(self) -> list[str]:
         """
@@ -447,7 +574,7 @@ class MediaIngestService:
         for entry in os.scandir(incoming_dir):
             if not entry.is_file() or entry.name.startswith("."):
                 continue
-            if entry.name.endswith(PARTIAL_SUFFIX):
+            if entry.name.endswith(PARTIAL_SUFFIX) or entry.path in self._abandoned:
                 continue
             stat = entry.stat()
             sizes[entry.path] = stat.st_size
@@ -519,10 +646,13 @@ class MediaIngestService:
             return
 
         command = build_ffmpeg_command(path, partial_path, target)
-        succeeded, error = self._run_ffmpeg(command, filename)
+        try:
+            succeeded, error = self._run_ffmpeg(command, filename)
+        except Exception:
+            self._remove_quietly(partial_path)
+            raise
         if not succeeded:
-            if os.path.exists(partial_path):
-                os.remove(partial_path)
+            self._remove_quietly(partial_path)
             if self._is_running:
                 self._fail(path, f"Transcode failed: {error}")
             return
@@ -539,46 +669,76 @@ class MediaIngestService:
 
         Returns:
             tuple[bool, str]: Whether ffmpeg succeeded, and its error output if not.
+
+        Raises:
+            IngestRetryLater: If ffmpeg is not installed.
+            RuntimeError: If ffmpeg was killed by a signal it was not sent here,
+                          e.g. by the kernel when memory ran out.
         """
         pause_temperature = self._config_float("model.ingest_pause_temperature", 75.0)
         resume_temperature = self._config_float("model.ingest_resume_temperature", 65.0)
-        try:
-            process = subprocess.Popen(
-                command,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.PIPE,
-                text=True,
-                preexec_fn=lambda: os.nice(10),
-            )
-        except FileNotFoundError:
-            return False, "ffmpeg not found"
+        # ffmpeg's error output goes to a file rather than a pipe: a pipe is only
+        # drained after exit, and a full pipe would block ffmpeg forever.
+        with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as stderr_file:
+            try:
+                process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr_file)
+            except FileNotFoundError as e:
+                raise IngestRetryLater("ffmpeg is not installed") from e
+            self._lower_priority(process.pid)
 
-        paused = False
-        while process.poll() is None:
-            if not self._is_running:
-                if paused:
-                    process.send_signal(signal.SIGCONT)
-                process.terminate()
-                process.wait(timeout=10)
-                return False, "stopped"
+            paused = False
+            try:
+                while process.poll() is None:
+                    if not self._is_running:
+                        return False, "stopped"
 
-            temperature = self._read_temperature()
-            if not paused and temperature is not None and temperature >= pause_temperature:
-                process.send_signal(signal.SIGSTOP)
-                paused = True
-                self._set_job(filename, INGEST_STATE_PAUSED, f"CPU at {temperature:.0f}C")
-                logger.info(f"MediaIngestService: Paused {filename}, CPU at {temperature:.1f}C")
-            elif paused and (temperature is None or temperature <= resume_temperature):
-                process.send_signal(signal.SIGCONT)
-                paused = False
-                self._set_job(filename, INGEST_STATE_PROCESSING)
-                logger.info(f"MediaIngestService: Resumed {filename}")
-            time.sleep(1.0)
+                    temperature = self._read_temperature()
+                    if not paused and temperature is not None and temperature >= pause_temperature:
+                        process.send_signal(signal.SIGSTOP)
+                        paused = True
+                        self._set_job(filename, INGEST_STATE_PAUSED, f"CPU at {temperature:.0f}C")
+                        logger.info(
+                            f"MediaIngestService: Paused {filename}, CPU at {temperature:.1f}C"
+                        )
+                    elif paused and (temperature is None or temperature <= resume_temperature):
+                        process.send_signal(signal.SIGCONT)
+                        paused = False
+                        self._set_job(filename, INGEST_STATE_PROCESSING)
+                        logger.info(f"MediaIngestService: Resumed {filename}")
+                    time.sleep(1.0)
+            finally:
+                if process.poll() is None:
+                    self._stop_process(process, paused)
 
-        _, stderr = process.communicate()
+            stderr_file.seek(0)
+            error = stderr_file.read().strip()[-MAX_ERROR_LENGTH:]
+
+        if process.returncode < 0:
+            raise RuntimeError(f"ffmpeg was killed by signal {-process.returncode}")
         if process.returncode != 0:
-            return False, (stderr or "").strip() or f"exit code {process.returncode}"
+            return False, error or f"exit code {process.returncode}"
         return True, ""
+
+    @staticmethod
+    def _lower_priority(pid: int) -> None:
+        """Run ffmpeg at a lower CPU priority than the slideshow."""
+        try:
+            os.setpriority(os.PRIO_PROCESS, pid, FFMPEG_NICENESS)
+        except OSError as e:
+            logger.debug(f"MediaIngestService: Could not lower ffmpeg priority: {e}")
+
+    @staticmethod
+    def _stop_process(process: "subprocess.Popen[bytes]", paused: bool) -> None:
+        """Stop ffmpeg, resuming it first if it was paused, and kill it if it hangs."""
+        if paused:
+            process.send_signal(signal.SIGCONT)
+        process.terminate()
+        try:
+            process.wait(timeout=FFMPEG_STOP_TIMEOUT_SECONDS)
+        except subprocess.TimeoutExpired:
+            logger.warning("MediaIngestService: ffmpeg did not stop, killing it")
+            process.kill()
+            process.wait()
 
     def _wait_for_cool_cpu(self, filename: str) -> None:
         """Block before starting a job while the CPU is above the pause threshold."""
@@ -608,16 +768,43 @@ class MediaIngestService:
         """
         Move a file into the destination directory without exposing a partial copy.
 
+        Within one filesystem the file is renamed into place. Across filesystems
+        it is copied to a hidden partial file first, and the source is only
+        removed once the copy is in place, so an interruption never loses it.
+
         Returns:
             str: The final path of the published file.
         """
         destination_dir = self._destination_dir()
         os.makedirs(destination_dir, exist_ok=True)
+        try:
+            final_path = self._unique_path(destination_dir, filename)
+            os.rename(path, final_path)
+            return final_path
+        except OSError as e:
+            if e.errno != errno.EXDEV:
+                raise
+
         partial_path = os.path.join(destination_dir, f".{filename}{PARTIAL_SUFFIX}")
-        shutil.move(path, partial_path)
-        final_path = self._unique_path(destination_dir, filename)
-        os.replace(partial_path, final_path)
+        try:
+            shutil.copy2(path, partial_path)
+            final_path = self._unique_path(destination_dir, filename)
+            os.replace(partial_path, final_path)
+        except Exception:
+            self._remove_quietly(partial_path)
+            raise
+        os.remove(path)
         return final_path
+
+    @staticmethod
+    def _remove_quietly(path: str) -> None:
+        """Delete a file if it exists, logging rather than raising on failure."""
+        try:
+            os.remove(path)
+        except FileNotFoundError:
+            pass
+        except OSError as e:
+            logger.warning(f"MediaIngestService: Could not remove {path}: {e}")
 
     def _fail(self, path: str, message: str) -> None:
         """Move a file to the failed directory and record why."""
