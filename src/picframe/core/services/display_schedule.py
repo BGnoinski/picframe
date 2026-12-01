@@ -15,9 +15,13 @@ from datetime import time as dt_time
 
 from picframe.core.events.dto import Command, CommandEvent
 from picframe.core.events.interfaces import IEventPublisher
+from picframe.core.ports import IDisplayPower
 from picframe.core.repositories.interfaces import IConfigRepository
 
 logger = logging.getLogger(__name__)
+
+# Checks after a scheduled switch that may resend it if the display did not change.
+MAX_COMMAND_RETRIES = 5
 
 
 class DisplayScheduleService:
@@ -28,6 +32,11 @@ class DisplayScheduleService:
     display toggle (Remote, MQTT, GPIO) is respected until the next scheduled
     switch. When the schedule is enabled, the current scheduled state is applied
     once immediately, so a frame started at night turns its display off.
+
+    If a display adapter is given, the next few checks after a scheduled switch
+    confirm the display really changed and resend the command if it did not,
+    e.g. because the compositor was not ready at boot. Once the display state
+    matches, later manual toggles are left alone.
     """
 
     def __init__(
@@ -36,6 +45,7 @@ class DisplayScheduleService:
         config_repository: IConfigRepository,
         clock: Callable[[], datetime] = datetime.now,
         poll_interval: float = 30.0,
+        display_power: IDisplayPower | None = None,
     ) -> None:
         """
         Initialize the DisplayScheduleService.
@@ -45,6 +55,8 @@ class DisplayScheduleService:
             config_repository: The repository to fetch schedule configuration.
             clock: Returns the current local time.
             poll_interval: Seconds between schedule checks.
+            display_power: Optional display adapter used to confirm that a
+                scheduled switch took effect.
         """
         self._event_publisher = event_publisher
         self._config_repo = config_repository
@@ -53,7 +65,9 @@ class DisplayScheduleService:
         self._thread: threading.Thread | None = None
         self._is_running = False
         self._stop_event = threading.Event()
+        self._display_power = display_power
         self._scheduled_on: bool | None = None
+        self._retries_left = 0
         self._invalid_times: tuple[str, str] | None = None
 
     def start(self) -> None:
@@ -132,6 +146,7 @@ class DisplayScheduleService:
         if not self._config_repo.get_app_config_bool("viewer.display_schedule_enabled", False):
             # Forget the last state so re-enabling applies the schedule again.
             self._scheduled_on = None
+            self._retries_left = 0
             return
 
         on_value = self._config_repo.get_app_config("viewer.display_on_time", "07:00")
@@ -152,9 +167,29 @@ class DisplayScheduleService:
 
         scheduled_on = self.is_on_period(self._clock().time(), on_time, off_time)
         if scheduled_on == self._scheduled_on:
+            self._retry_unconfirmed(scheduled_on)
             return
 
         self._scheduled_on = scheduled_on
-        command = Command.DISPLAY_ON if scheduled_on else Command.DISPLAY_OFF
+        self._retries_left = MAX_COMMAND_RETRIES
         logger.info(f"DisplayScheduleService: Scheduled display {'on' if scheduled_on else 'off'}.")
+        self._publish(scheduled_on)
+
+    def _retry_unconfirmed(self, scheduled_on: bool) -> None:
+        """Resend the last scheduled command if the display has not changed yet."""
+        if self._display_power is None or self._retries_left <= 0:
+            return
+        if self._display_power.is_on() == scheduled_on:
+            # Confirmed; stop checking so a later manual toggle is respected.
+            self._retries_left = 0
+            return
+        self._retries_left -= 1
+        logger.warning(
+            f"DisplayScheduleService: Display is still {'off' if scheduled_on else 'on'}; "
+            "resending the scheduled command."
+        )
+        self._publish(scheduled_on)
+
+    def _publish(self, scheduled_on: bool) -> None:
+        command = Command.DISPLAY_ON if scheduled_on else Command.DISPLAY_OFF
         self._event_publisher.publish(CommandEvent(command=command))

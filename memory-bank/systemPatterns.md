@@ -112,7 +112,7 @@
 - Monitor directory changes go through `IMediaMonitor.set_directories()` rather than direct mutable adapter state.
 
 ## Display Schedule
-- `DisplayScheduleService` never touches the HAL; it publishes `DISPLAY_OFF`/`DISPLAY_ON` `CommandEvent`s and leaves power changes and the playback pause to `DisplayPowerManager`.
+- `DisplayScheduleService` never changes power through the HAL; it publishes `DISPLAY_OFF`/`DISPLAY_ON` `CommandEvent`s and leaves power changes and the playback pause to `DisplayPowerManager`. It only reads `IDisplayPower.is_on()` for up to `MAX_COMMAND_RETRIES` checks after a scheduled switch, resending the command until the display matches (e.g. the compositor was not ready at boot), then stops checking.
 - It publishes only when the scheduled state changes (edge-triggered), so manual display toggles from Remote, MQTT, or GPIO hold until the next scheduled switch. Enabling the schedule (including at startup) applies the current scheduled state once.
 - Times are local `HH:MM` strings in `viewer.display_on_time`/`viewer.display_off_time`, re-read on every check so Settings changes apply without a restart.
 
