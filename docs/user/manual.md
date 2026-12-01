@@ -665,8 +665,10 @@ endpoints (`/api/network/...`) are protected under both the `settings` and
     while the frame switches networks. Reconnect to the new network afterwards;
     the page says so when the frame stops answering mid-switch.
 *   The connect endpoint refuses requests sent by a web page on another host,
-    so a site open in someone's browser cannot move the frame to another
-    network.
+    so an ordinary site open in someone's browser cannot move the frame to
+    another network. This is not a substitute for a password: use the
+    `settings` or `site` Basic Auth scope if other people on the network
+    should not change the frame's Wi-Fi.
 
 On a touchscreen frame with the touch overlay enabled, the built-in **Wi-Fi**
 overlay plugin does the same from the frame itself: activate it under
