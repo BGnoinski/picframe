@@ -66,3 +66,18 @@ def test_read_celsius_logs_and_returns_none_for_bad_value(tmp_path: Path, caplog
         assert sensor.read_celsius() is None
 
     assert "LinuxThermalSensor: Could not read" in caplog.text
+
+
+def test_read_celsius_logs_a_repeated_error_once(tmp_path: Path, caplog: Any) -> None:
+    temp_file = _make_zone(tmp_path, "thermal_zone0", "cpu-thermal", "garbage") / "temp"
+    sensor = LinuxThermalSensor(str(tmp_path))
+
+    for _ in range(5):
+        assert sensor.read_celsius() is None
+    assert caplog.text.count("Could not read") == 1
+
+    temp_file.write_text("50000")
+    assert sensor.read_celsius() == 50.0
+    temp_file.write_text("garbage")
+    assert sensor.read_celsius() is None
+    assert caplog.text.count("Could not read") == 2

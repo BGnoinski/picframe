@@ -653,7 +653,9 @@ Media ingest moves new files into the library without copying them into
     Rotation, creation time, and location metadata are kept.
 *   Files that cannot be used are moved to `model.ingest_failed_dir` (default
     `~/.picframe/ingest-failed`) instead of being deleted, and the reason is
-    logged.
+    logged. A file that hits an unexpected error, such as a full disk, is
+    retried three times before it is moved there. If `ffmpeg` or `ffprobe` is
+    missing, videos stay queued until it is installed.
 
 Transcoding runs one file at a time at low priority using `ffmpeg`, which the
 installer already provides. On a Raspberry Pi it is CPU-bound: expect several
