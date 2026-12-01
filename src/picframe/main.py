@@ -97,7 +97,9 @@ def run_picframe(
     )
     from picframe.core.services.display_schedule import DisplayScheduleService
 
-    display_schedule_service = DisplayScheduleService(event_bus, _config_repo)
+    display_schedule_service = DisplayScheduleService(
+        event_bus, _config_repo, display_power=hal_adapters.display_power
+    )
     from picframe.core.services.system_manager import SystemManager
 
     system_manager = SystemManager(event_bus, hal_adapters.system_manager)

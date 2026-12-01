@@ -5,7 +5,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from picframe.core.events.dto import Command, CommandEvent
-from picframe.core.services.display_schedule import DisplayScheduleService
+from picframe.core.services.display_schedule import (
+    MAX_COMMAND_RETRIES,
+    DisplayScheduleService,
+)
 
 
 class FakeClock:
@@ -147,3 +150,54 @@ def test_start_stop(mock_config_repo: MagicMock) -> None:
     service.stop()
     assert not service._is_running
     assert not service._thread.is_alive()
+
+
+def test_resends_scheduled_command_until_display_changes(mock_config_repo: MagicMock) -> None:
+    clock = FakeClock(23)
+    publisher = MagicMock()
+    display = MagicMock()
+    display.is_on.side_effect = [True, True, False]
+    service = DisplayScheduleService(
+        publisher, mock_config_repo, clock=clock, display_power=display
+    )
+
+    service.check_schedule()  # scheduled off
+    service.check_schedule()  # still on: resend
+    service.check_schedule()  # still on: resend
+    service.check_schedule()  # off: confirmed
+    service.check_schedule()  # nothing more to check
+
+    assert published_commands(publisher) == [Command.DISPLAY_OFF] * 3
+    assert display.is_on.call_count == 3
+
+
+def test_leaves_manual_toggle_alone_after_confirmation(mock_config_repo: MagicMock) -> None:
+    clock = FakeClock(23)
+    publisher = MagicMock()
+    display = MagicMock()
+    display.is_on.return_value = False
+    service = DisplayScheduleService(
+        publisher, mock_config_repo, clock=clock, display_power=display
+    )
+
+    service.check_schedule()
+    service.check_schedule()  # confirmed off
+    display.is_on.return_value = True  # someone turned the display back on
+    service.check_schedule()
+
+    assert published_commands(publisher) == [Command.DISPLAY_OFF]
+
+
+def test_gives_up_resending_after_max_retries(mock_config_repo: MagicMock) -> None:
+    clock = FakeClock(23)
+    publisher = MagicMock()
+    display = MagicMock()
+    display.is_on.return_value = True
+    service = DisplayScheduleService(
+        publisher, mock_config_repo, clock=clock, display_power=display
+    )
+
+    for _ in range(MAX_COMMAND_RETRIES + 5):
+        service.check_schedule()
+
+    assert published_commands(publisher) == [Command.DISPLAY_OFF] * (MAX_COMMAND_RETRIES + 1)

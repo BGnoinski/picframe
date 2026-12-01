@@ -704,7 +704,9 @@ playback pauses until the display is turned back on. It only acts at the
 scheduled times, so turning the display on at night from Remote keeps it on
 until the next scheduled off time. When the schedule is enabled, including at
 startup, the current scheduled state is applied once, so a frame started at
-night turns its display off.
+night turns its display off. If the display does not change, for example
+because the screen was not ready yet at boot, the schedule tries again on its
+next few checks.
 
 ### Wi-Fi
 
