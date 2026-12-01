@@ -53,6 +53,7 @@ from picframe.core.events.dto import (
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
 from picframe.core.exceptions import NetworkError
 from picframe.core.models.media import DisplayItem, MediaItem
+from picframe.core.models.network import NetworkStatus
 from picframe.core.models.overlay import PluginDescriptor
 from picframe.core.ports.hal import INetworkManager
 from picframe.core.ports.overlay import IOverlayController
@@ -83,6 +84,7 @@ from picframe.core.renderers.overlay_ipc import (
     VisiblePluginsChangedEvent,
     parse_overlay_ipc_message,
 )
+from picframe.core.utils.qr_code import qr_matrix
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
 
 logger = logging.getLogger(__name__)
@@ -593,7 +595,8 @@ class WebKitOverlayRenderer(IOverlayController):
 
         ``connect`` answers with the status after connecting so the plugin can
         show the new connection without a second request. Status answers also
-        carry ``web_port`` so the plugin can show the web interface address.
+        carry ``web_port`` so the plugin can show the web interface address, and
+        ``upload_qr``, a QR code for the upload page, when connected.
         """
         if self._network_manager is None:
             return NetworkResultCommand(
@@ -619,7 +622,12 @@ class WebKitOverlayRenderer(IOverlayController):
                 if event.request == NETWORK_REQUEST_CONNECT:
                     logger.info(f"WebKitOverlayRenderer: connecting to Wi-Fi '{event.ssid}'")
                     self._network_manager.connect_wifi(event.ssid, event.password or None)
-                data = {**asdict(self._network_manager.status()), "web_port": self._ws_port}
+                status = self._network_manager.status()
+                data = {
+                    **asdict(status),
+                    "web_port": self._ws_port,
+                    "upload_qr": self._upload_qr(status),
+                }
         except NetworkError as exc:
             logger.warning(f"WebKitOverlayRenderer: network {event.request} failed: {exc}")
             return NetworkResultCommand(
@@ -640,6 +648,26 @@ class WebKitOverlayRenderer(IOverlayController):
         return NetworkResultCommand(
             request_id=event.request_id, request=event.request, ok=True, data=data
         )
+
+    def _upload_qr(self, status: NetworkStatus) -> list[str] | None:
+        """
+        Build a QR code for the upload page, for the Wi-Fi plugin to draw.
+
+        The IP address is used rather than the .local name because every
+        phone can open it, including older Android versions without mDNS.
+
+        Returns:
+            list[str] | None: QR code rows ("1" dark, "0" light), or None when
+                              disconnected or the code cannot be built.
+        """
+        if not status.connected or not status.ip_address:
+            return None
+        port = "" if self._ws_port == 80 else f":{self._ws_port}"
+        try:
+            return qr_matrix(f"http://{status.ip_address}{port}/upload")
+        except Exception as exc:
+            logger.warning(f"WebKitOverlayRenderer: Could not build the upload QR code: {exc}")
+            return None
 
     def _send_command(self, cmd: OverlayIpcMessage) -> None:
         """Send a command to the worker."""

@@ -130,6 +130,7 @@
 - Network status and Wi-Fi changes go through the `INetworkManager` HAL port. `NmcliNetworkManager` runs `nmcli` in terse mode and must unescape `\:`/`\\` in field values; `MockNetworkManager` covers hosts without `nmcli`.
 - Scan results are collapsed to one entry per SSID (strongest access point) and hidden SSIDs are omitted. Failures surface as `NetworkError` carrying `nmcli`'s message.
 - `NetworkStatus` also carries the host's mDNS name (`<hostname>.local`, only while `/run/avahi-daemon/socket` exists) and the active device's IPv4 address from `nmcli --get-values IP4.ADDRESS device show`. The installer writes `/etc/avahi/services/picframe.service` to announce the web UI as `_http._tcp`.
+- The Wi-Fi overlay plugin's status answers carry `upload_qr`, a QR module matrix for the upload page by IP address (IP rather than `.local` so older Android phones can open it); the renderer builds it with `segno` and sends None on any failure.
 - `POST /api/network/wifi/connect` rejects requests whose `Origin` host differs from the `Host` header (403), so a cross-site page cannot change networks even at auth scope `none`. nmcli output is decoded with `errors="replace"` because SSIDs are arbitrary bytes.
 - `/api/network` endpoints are auth-protected under both `settings` and `site` scopes and run `nmcli` in a worker thread so long scans and connection attempts do not block the event loop.
 
