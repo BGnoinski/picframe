@@ -8,7 +8,9 @@ OS Bookworm and later manage networking with NetworkManager.
 
 import logging
 import shutil
+import socket
 import subprocess
+from pathlib import Path
 
 from picframe.core.exceptions import NetworkError
 from picframe.core.models.network import NetworkStatus, WifiNetwork
@@ -21,6 +23,9 @@ NMCLI_TIMEOUT_SECONDS = 30.0
 # subprocess timeout above it.
 CONNECT_WAIT_SECONDS = 45
 CONNECT_TIMEOUT_SECONDS = CONNECT_WAIT_SECONDS + 15.0
+# avahi-daemon creates this socket while it runs; Raspberry Pi OS enables it
+# by default, which publishes the host as <hostname>.local.
+AVAHI_SOCKET_PATH = Path("/run/avahi-daemon/socket")
 
 
 def split_terse_line(line: str) -> list[str]:
@@ -52,6 +57,22 @@ def split_terse_line(line: str) -> list[str]:
             current.append(char)
     fields.append("".join(current))
     return fields
+
+
+def mdns_hostname() -> str | None:
+    """
+    Return the host's mDNS name when an mDNS responder is running.
+
+    Returns:
+        str | None: ``<hostname>.local``, or None if avahi-daemon is not
+                    running or the hostname is unknown.
+    """
+    if not AVAHI_SOCKET_PATH.exists():
+        return None
+    hostname = socket.gethostname().split(".")[0]
+    if not hostname or hostname == "localhost":
+        return None
+    return f"{hostname}.local"
 
 
 class NmcliNetworkManager(INetworkManager):
@@ -101,33 +122,58 @@ class NmcliNetworkManager(INetworkManager):
                            nmcli is unavailable.
         """
         try:
-            output = self._run(["--terse", "--fields", "TYPE,STATE,CONNECTION", "device", "status"])
+            output = self._run(
+                ["--terse", "--fields", "DEVICE,TYPE,STATE,CONNECTION", "device", "status"]
+            )
         except NetworkError as e:
             logger.warning(f"NmcliNetworkManager: Could not read device status: {e}")
             return NetworkStatus(connected=False)
 
+        hostname = mdns_hostname()
         wifi_available = False
-        active: list[tuple[str, str]] = []
+        active: list[tuple[str, str, str]] = []
         for line in output.splitlines():
             fields = split_terse_line(line)
-            if len(fields) < 3:
+            if len(fields) < 4:
                 continue
-            device_type, state, connection = fields[0], fields[1], fields[2]
+            device, device_type, state, connection = fields[0], fields[1], fields[2], fields[3]
             if device_type == "wifi" and state != "unavailable":
                 wifi_available = True
             if state == "connected" and device_type in ("wifi", "ethernet"):
-                active.append((device_type, connection))
+                active.append((device_type, connection, device))
 
         if not active:
-            return NetworkStatus(connected=False, wifi_available=wifi_available)
+            return NetworkStatus(connected=False, wifi_available=wifi_available, hostname=hostname)
         # Prefer reporting Wi-Fi, which is what the user can change here.
-        device_type, connection = sorted(active, key=lambda item: item[0] != "wifi")[0]
+        device_type, connection, device = sorted(active, key=lambda item: item[0] != "wifi")[0]
         return NetworkStatus(
             connected=True,
             connection=connection or None,
             device_type=device_type,
             wifi_available=wifi_available,
+            hostname=hostname,
+            ip_address=self._ip_address(device),
         )
+
+    def _ip_address(self, device: str) -> str | None:
+        """
+        Read the primary IPv4 address of a device.
+
+        Args:
+            device: The network interface name, e.g. "wlan0".
+
+        Returns:
+            str | None: The address without its prefix length, or None if the
+                        device has none or nmcli fails.
+        """
+        try:
+            output = self._run(["--get-values", "IP4.ADDRESS", "device", "show", device])
+        except NetworkError as e:
+            logger.warning(f"NmcliNetworkManager: Could not read the address of {device}: {e}")
+            return None
+        # Several addresses are printed on one line separated by " | ".
+        first = output.strip().split("|")[0].strip()
+        return first.split("/")[0] or None
 
     def scan_wifi(self) -> list[WifiNetwork]:
         """

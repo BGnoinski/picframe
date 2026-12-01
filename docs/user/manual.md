@@ -98,6 +98,19 @@ enable Picframe on boot:
 sudo ./install_picframe.sh --enable-service
 ```
 
+#### Finding the Frame on the Network
+
+Raspberry Pi OS runs `avahi-daemon`, which publishes the frame as
+`<hostname>.local` on every network it joins, so the web interface is at
+`http://<hostname>.local:9000/`. Set the hostname in Raspberry Pi Imager (for
+example `picframe`) when writing the SD card; the default `raspberrypi` clashes
+when two Pis share a network. The installer also writes
+`/etc/avahi/services/picframe.service`, which announces the web interface as an
+`_http._tcp` service so network browsers list it with the right port. It is
+skipped when `avahi-daemon` is not installed. Older Android phones may not
+resolve `.local` names; use the frame's IP address instead, shown in Settings >
+Http > Wi-Fi.
+
 On Raspberry Pi OS Lite the default service display mode is `labwc-kiosk`,
 which starts Picframe inside the `labwc` Wayland compositor instead of
 requiring a full desktop environment. The installer enables `seatd` for the
@@ -633,7 +646,9 @@ restarts the current playlist from the beginning with a single command
 
 Settings > Http > Wi-Fi shows the frame's current connection and can join a
 Wi-Fi network: scan, pick a network, enter its password, and connect. The
-network is saved and used again after a reboot. The section and its
+network is saved and used again after a reboot. While connected it also lists
+the addresses other devices can use to open the frame: its `.local` name when
+`avahi-daemon` is running, and its IP address. The section and its
 endpoints (`/api/network/...`) are protected under both the `settings` and
 `site` Basic Auth scopes.
 
