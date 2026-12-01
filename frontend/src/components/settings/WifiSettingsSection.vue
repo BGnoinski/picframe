@@ -27,6 +27,8 @@ interface WifiNetwork {
 
 const { t } = useI18n()
 const apiBase = import.meta.env.DEV ? `http://${window.location.hostname}:9000/api` : '/api'
+// The frame waits up to 60 seconds for a connection to come up.
+const CONNECT_TIMEOUT_MS = 75000
 
 const status = ref<NetworkStatus | null>(null)
 const networks = ref<WifiNetwork[]>([])
@@ -92,16 +94,25 @@ async function connect() {
   error.value = ''
   message.value = ''
   try {
-    const response = await axios.post(`${apiBase}/network/wifi/connect`, {
-      ssid: selectedNetwork.value.ssid,
-      password: selectedNetwork.value.secured ? password.value : null
-    })
+    const response = await axios.post(
+      `${apiBase}/network/wifi/connect`,
+      {
+        ssid: selectedNetwork.value.ssid,
+        password: selectedNetwork.value.secured ? password.value : null
+      },
+      { timeout: CONNECT_TIMEOUT_MS }
+    )
     message.value = response.data.message
     password.value = ''
     await loadStatus()
     await scan()
   } catch (e) {
-    error.value = getApiErrorMessage(e, t('settings.wifi.connectFailed'))
+    // No response usually means this browser lost its connection while the
+    // frame switched networks, which can happen even when the switch worked.
+    error.value =
+      axios.isAxiosError(e) && !e.response
+        ? t('settings.wifi.connectionLost')
+        : getApiErrorMessage(e, t('settings.wifi.connectFailed'))
   } finally {
     connecting.value = false
   }
@@ -189,7 +200,7 @@ onMounted(() => {
         <button
           type="button"
           class="inline-flex items-center rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:opacity-50"
-          :disabled="connecting || (selectedNetwork.secured && password.length < 8)"
+          :disabled="connecting || (selectedNetwork.secured && password.length === 0)"
           @click="connect"
         >
           {{

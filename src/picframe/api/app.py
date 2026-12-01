@@ -15,6 +15,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import urlsplit
 
 from fastapi import (
     Body,
@@ -1157,6 +1158,28 @@ def _save_upload_file(upload: UploadFile, staging_path: str) -> None:
         shutil.copyfileobj(upload.file, staging_file, UPLOAD_CHUNK_SIZE)
 
 
+def _is_cross_site_request(request: Request) -> bool:
+    """
+    Check whether a browser sent a request from a page on another host.
+
+    Browsers send an ``Origin`` header with cross-origin POSTs. Only the host
+    names are compared, so a development frontend on another port of the same
+    host is still allowed. Requests without ``Origin`` (curl, scripts) pass.
+
+    Args:
+        request: The incoming request.
+
+    Returns:
+        bool: True if the request came from a page on a different host.
+    """
+    origin = request.headers.get("origin")
+    if not origin:
+        return False
+    origin_host = urlsplit(origin).hostname
+    request_host = urlsplit(f"//{request.headers.get('host', '')}").hostname
+    return origin_host is None or origin_host != request_host
+
+
 def create_app(
     cors_allowed_origins: list[str],
     event_publisher: IEventPublisher | None = None,
@@ -1768,11 +1791,18 @@ def create_app(
         responses={
             **BAD_REQUEST_RESPONSE,
             **VALIDATION_RESPONSE,
+            403: {"model": APIErrorResponse, "description": "Request came from another site."},
             503: {"model": APIErrorResponse, "description": "Network management is unavailable."},
         },
     )
-    async def api_network_wifi_connect(request: WifiConnectRequest) -> dict[str, Any]:
+    async def api_network_wifi_connect(
+        request: WifiConnectRequest, http_request: Request
+    ) -> dict[str, Any]:
         """Connect the host to a Wi-Fi network."""
+        # Changing networks can strand the frame, so do not let a page on
+        # another site trigger it through a visitor's browser.
+        if _is_cross_site_request(http_request):
+            raise HTTPException(status_code=403, detail="Cross-site requests are not allowed.")
         if network_manager is None:
             raise HTTPException(status_code=503, detail="Network management is not available.")
         try:

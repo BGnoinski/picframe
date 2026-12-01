@@ -531,7 +531,8 @@
       "switchWarning": "Wenn dieser Browser den Rahmen per WLAN erreicht, kann die Verbindung beim Netzwerkwechsel abbrechen. Danach mit dem neuen Netzwerk verbinden.",
       "statusFailed": "Netzwerkstatus konnte nicht gelesen werden.",
       "scanFailed": "WLAN-Suche fehlgeschlagen.",
-      "connectFailed": "Verbindung mit dem Netzwerk fehlgeschlagen."
+      "connectFailed": "Verbindung mit dem Netzwerk fehlgeschlagen.",
+      "connectionLost": "Der Bilderrahmen antwortet nicht mehr. Wenn dieser Browser im gewechselten Netzwerk war, hat der Wechsel womöglich funktioniert: Verbinden Sie sich mit dem neuen Netzwerk und öffnen Sie die Adresse des Bilderrahmens erneut."
     }
   },
   "config": {

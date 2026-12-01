@@ -1194,3 +1194,18 @@ def test_network_request_event_is_answered_over_ipc(
     sent = NetworkResultCommand.from_dict(json.loads(conn.send.call_args[0][0]))
     assert sent.request_id == "r1"
     assert sent.ok is True
+
+
+def test_network_request_answers_on_unexpected_errors(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    manager = MagicMock()
+    manager.scan_wifi.side_effect = UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid")
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+
+    result = renderer._handle_network_request(NetworkRequestEvent(request_id="r1", request="scan"))
+
+    assert result.ok is False
+    assert result.request_id == "r1"
+    assert result.error == "The frame could not complete the request."
+    assert "failed unexpectedly" in caplog.text

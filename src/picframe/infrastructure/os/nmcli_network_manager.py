@@ -102,6 +102,8 @@ class NmcliNetworkManager(INetworkManager):
                 check=True,
                 capture_output=True,
                 text=True,
+                # SSIDs are arbitrary bytes; do not fail on names that are not UTF-8.
+                errors="replace",
                 timeout=timeout,
             )
         except subprocess.CalledProcessError as e:
