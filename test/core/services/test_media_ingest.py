@@ -1,5 +1,10 @@
+import errno
+import json
 import os
 import signal
+import subprocess
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -15,8 +20,12 @@ from picframe.core.services.media_ingest import (
     INGEST_STATE_FAILED,
     INGEST_STATE_PAUSED,
     INGEST_STATE_QUEUED,
+    MAX_ATTEMPTS,
+    STALE_PARTIAL_SECONDS,
+    IngestRetryLater,
     MediaIngestPlanner,
     MediaIngestService,
+    probe_video,
 )
 from picframe.core.utils.video_transcoder import TranscodeTarget
 
@@ -101,6 +110,23 @@ def make_service(
     )
     service._is_running = True
     return service
+
+
+@pytest.fixture(autouse=True)
+def no_renice() -> Iterator[MagicMock]:
+    with patch("picframe.core.services.media_ingest.os.setpriority") as mock_setpriority:
+        yield mock_setpriority
+
+
+def ffmpeg_popen(process: MagicMock, stderr_text: str = "") -> Any:
+    """Return a Popen stand-in that writes stderr_text to the stderr file."""
+
+    def fake_popen(command: list[str], stdout: Any, stderr: Any) -> MagicMock:
+        stderr.write(stderr_text)
+        stderr.flush()
+        return process
+
+    return fake_popen
 
 
 # --- Planner -----------------------------------------------------------------
@@ -420,10 +446,9 @@ def test_run_ffmpeg_pauses_while_hot_and_resumes_when_cool(
     mock_popen: MagicMock, mock_sleep: MagicMock, mock_config_repo: MagicMock
 ) -> None:
     process = MagicMock()
-    process.poll.side_effect = [None, None, None, 0]
-    process.communicate.return_value = ("", "")
+    process.poll.side_effect = [None, None, None, 0, 0]
     process.returncode = 0
-    mock_popen.return_value = process
+    mock_popen.side_effect = ffmpeg_popen(process)
     sensor = SequenceThermalSensor([70.0, 78.0, 64.0])
     service = make_service(mock_config_repo, thermal_sensor=sensor)
 
@@ -443,12 +468,30 @@ def test_run_ffmpeg_reports_stderr_on_failure(
 ) -> None:
     process = MagicMock()
     process.poll.return_value = 1
-    process.communicate.return_value = ("", "Unknown encoder 'libx265'\n")
     process.returncode = 1
-    mock_popen.return_value = process
+    mock_popen.side_effect = ffmpeg_popen(process, "Unknown encoder 'libx265'\n")
     service = make_service(mock_config_repo)
 
     assert service._run_ffmpeg(["ffmpeg"], "clip.mp4") == (False, "Unknown encoder 'libx265'")
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_keeps_only_the_end_of_long_errors(
+    mock_popen: MagicMock, mock_sleep: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    process = MagicMock()
+    process.poll.return_value = 1
+    process.returncode = 1
+    # More than a pipe buffer of output; a pipe drained only after exit would block.
+    mock_popen.side_effect = ffmpeg_popen(process, "decode error\n" * 10000 + "final error")
+    service = make_service(mock_config_repo)
+
+    succeeded, error = service._run_ffmpeg(["ffmpeg"], "clip.mp4")
+
+    assert succeeded is False
+    assert error.endswith("final error")
+    assert len(error) <= 500
 
 
 @patch("picframe.core.services.media_ingest.subprocess.Popen", side_effect=FileNotFoundError)
@@ -457,7 +500,282 @@ def test_run_ffmpeg_reports_missing_ffmpeg(
 ) -> None:
     service = make_service(mock_config_repo)
 
-    assert service._run_ffmpeg(["ffmpeg"], "clip.mp4") == (False, "ffmpeg not found")
+    with pytest.raises(IngestRetryLater, match="ffmpeg is not installed"):
+        service._run_ffmpeg(["ffmpeg"], "clip.mp4")
+
+
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_lowers_priority(
+    mock_popen: MagicMock, mock_config_repo: MagicMock, no_renice: MagicMock
+) -> None:
+    process = MagicMock(pid=4321, returncode=0)
+    process.poll.return_value = 0
+    mock_popen.side_effect = ffmpeg_popen(process)
+
+    make_service(mock_config_repo)._run_ffmpeg(["ffmpeg"], "clip.mp4")
+
+    no_renice.assert_called_once_with(os.PRIO_PROCESS, 4321, 10)
+
+
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_raises_when_killed_by_signal(
+    mock_popen: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    process = MagicMock(returncode=-9)
+    process.poll.return_value = -9
+    mock_popen.side_effect = ffmpeg_popen(process)
+
+    with pytest.raises(RuntimeError, match="killed by signal 9"):
+        make_service(mock_config_repo)._run_ffmpeg(["ffmpeg"], "clip.mp4")
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_stops_paused_process_when_sensor_fails(
+    mock_popen: MagicMock, mock_sleep: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    process = MagicMock()
+    process.poll.return_value = None
+    mock_popen.side_effect = ffmpeg_popen(process)
+    sensor = MagicMock()
+    sensor.read_celsius.side_effect = [80.0, OSError("sensor gone")]
+    service = make_service(mock_config_repo, thermal_sensor=sensor)
+
+    with pytest.raises(OSError, match="sensor gone"):
+        service._run_ffmpeg(["ffmpeg"], "clip.mp4")
+
+    assert [call.args[0] for call in process.send_signal.call_args_list] == [
+        signal.SIGSTOP,
+        signal.SIGCONT,
+    ]
+    process.terminate.assert_called_once()
+
+
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_kills_process_that_ignores_terminate_on_stop(
+    mock_popen: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    process = MagicMock()
+    process.poll.return_value = None
+    process.wait.side_effect = [subprocess.TimeoutExpired("ffmpeg", 10), 0]
+    mock_popen.side_effect = ffmpeg_popen(process)
+    service = make_service(mock_config_repo)
+    service._is_running = False
+
+    assert service._run_ffmpeg(["ffmpeg"], "clip.mp4") == (False, "stopped")
+    process.terminate.assert_called_once()
+    process.kill.assert_called_once()
+
+
+def test_transcode_removes_partial_output_when_ffmpeg_raises(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo, probe_data=video_probe(codec="h264"))
+    source = ingest_dirs["incoming"] / "clip.mov"
+    source.write_bytes(b"video")
+
+    def fake_run(command: list[str], filename: str) -> tuple[bool, str]:
+        Path(command[-1]).write_bytes(b"partial")
+        raise RuntimeError("ffmpeg was killed by signal 9")
+
+    with patch.object(service, "_run_ffmpeg", side_effect=fake_run):
+        with pytest.raises(RuntimeError):
+            service._process_file(str(source))
+
+    assert source.exists()
+    assert os.listdir(ingest_dirs["pictures"] / "uploads") == []
+
+
+# --- Probe -------------------------------------------------------------------
+
+
+@patch("picframe.core.services.media_ingest.subprocess.run")
+def test_probe_video_parses_json_with_timeout(mock_run: MagicMock) -> None:
+    mock_run.return_value = MagicMock(stdout=json.dumps(video_probe()))
+
+    assert probe_video("/in/clip.mp4") == video_probe()
+    assert mock_run.call_args.args[0][-1] == "/in/clip.mp4"
+    assert mock_run.call_args.kwargs["timeout"] > 0
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        subprocess.CalledProcessError(1, "ffprobe", stderr="Invalid data found"),
+        subprocess.TimeoutExpired("ffprobe", 120),
+    ],
+)
+@patch("picframe.core.services.media_ingest.subprocess.run")
+def test_probe_video_returns_none_for_unreadable_files(
+    mock_run: MagicMock, error: Exception, caplog: Any
+) -> None:
+    mock_run.side_effect = error
+
+    assert probe_video("/in/clip.mp4") is None
+    assert "/in/clip.mp4" in caplog.text
+
+
+@patch("picframe.core.services.media_ingest.subprocess.run")
+def test_probe_video_returns_none_for_invalid_json(mock_run: MagicMock) -> None:
+    mock_run.return_value = MagicMock(stdout="not json")
+
+    assert probe_video("/in/clip.mp4") is None
+
+
+@patch("picframe.core.services.media_ingest.subprocess.run", side_effect=FileNotFoundError)
+def test_probe_video_asks_to_retry_when_ffprobe_is_missing(mock_run: MagicMock) -> None:
+    with pytest.raises(IngestRetryLater, match="ffprobe is not installed"):
+        probe_video("/in/clip.mp4")
+
+
+# --- Worker error handling ---------------------------------------------------
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_process_next_retries_then_moves_file_aside(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+
+    with patch.object(service, "_publish", side_effect=OSError(errno.ENOSPC, "No space")):
+        for attempt in range(1, MAX_ATTEMPTS):
+            service._process_next(str(source))
+            job = service.get_jobs()[0]
+            assert job.state == INGEST_STATE_QUEUED
+            assert "No space" in job.message
+            assert source.exists()
+        service._process_next(str(source))
+
+    assert not source.exists()
+    assert (ingest_dirs["failed"] / "photo.jpg").exists()
+    job = service.get_jobs()[0]
+    assert job.state == INGEST_STATE_FAILED
+    assert job.message.startswith("Could not be processed")
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_process_next_skips_file_it_cannot_move_aside(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+
+    with (
+        patch.object(service, "_publish", side_effect=PermissionError("read-only")),
+        patch.object(service, "_fail", side_effect=PermissionError("read-only")),
+    ):
+        for _ in range(MAX_ATTEMPTS):
+            service._process_next(str(source))
+
+    assert service.get_jobs()[0].state == INGEST_STATE_FAILED
+    service._scan_incoming()
+    assert service._scan_incoming() == []
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_process_next_keeps_file_queued_while_ffprobe_is_missing(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    service._probe = MagicMock(side_effect=IngestRetryLater("ffprobe is not installed"))
+    source = ingest_dirs["incoming"] / "clip.mp4"
+    source.write_bytes(b"video")
+
+    for _ in range(MAX_ATTEMPTS + 1):
+        service._process_next(str(source))
+
+    assert source.exists()
+    job = service.get_jobs()[0]
+    assert (job.state, job.message) == (INGEST_STATE_QUEUED, "ffprobe is not installed")
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_process_next_resets_attempts_after_success(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+
+    with patch.object(service, "_publish", side_effect=OSError("busy")):
+        service._process_next(str(source))
+    assert service._attempts == {str(source): 1}
+
+    service._process_next(str(source))
+
+    assert service._attempts == {}
+    assert service.get_jobs()[0].state == INGEST_STATE_DONE
+
+
+# --- Publishing and cleanup --------------------------------------------------
+
+
+def test_publish_across_filesystems_copies_then_removes_source(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+
+    with patch(
+        "picframe.core.services.media_ingest.os.rename",
+        side_effect=OSError(errno.EXDEV, "Invalid cross-device link"),
+    ):
+        output = service._publish(str(source), "photo.jpg")
+
+    assert Path(output).read_bytes() == b"jpg"
+    assert not source.exists()
+    assert os.listdir(ingest_dirs["pictures"] / "uploads") == ["photo.jpg"]
+
+
+def test_publish_keeps_source_when_cross_filesystem_copy_fails(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+
+    with (
+        patch(
+            "picframe.core.services.media_ingest.os.rename",
+            side_effect=OSError(errno.EXDEV, "Invalid cross-device link"),
+        ),
+        patch(
+            "picframe.core.services.media_ingest.shutil.copy2",
+            side_effect=OSError(errno.ENOSPC, "No space"),
+        ),
+    ):
+        with pytest.raises(OSError, match="No space"):
+            service._publish(str(source), "photo.jpg")
+
+    assert source.read_bytes() == b"jpg"
+    assert os.listdir(ingest_dirs["pictures"] / "uploads") == []
+
+
+def test_remove_stale_partials(mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]) -> None:
+    service = make_service(mock_config_repo)
+    uploads = ingest_dirs["pictures"] / "uploads"
+    uploads.mkdir(parents=True)
+    destination_partial = uploads / ".clip.mp4.part"
+    destination_partial.write_bytes(b"partial")
+    kept_upload = uploads / "photo.jpg"
+    kept_upload.write_bytes(b"jpg")
+    recent_staging = ingest_dirs["incoming"] / ".abc.photo.jpg.part"
+    recent_staging.write_bytes(b"uploading")
+    old_staging = ingest_dirs["incoming"] / ".def.video.mp4.part"
+    old_staging.write_bytes(b"abandoned")
+    old_time = time.time() - STALE_PARTIAL_SECONDS - 60
+    os.utime(old_staging, (old_time, old_time))
+
+    service._remove_stale_partials()
+
+    assert not destination_partial.exists()
+    assert kept_upload.exists()
+    assert recent_staging.exists()
+    assert not old_staging.exists()
 
 
 def test_get_jobs_returns_copies(mock_config_repo: MagicMock) -> None:
