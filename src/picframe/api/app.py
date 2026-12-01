@@ -1143,11 +1143,22 @@ def _install_openapi_documentation(app: FastAPI) -> None:
     app.openapi = custom_openapi  # type: ignore[method-assign]
 
 
-def _save_upload_file(upload: UploadFile, staging_path: str) -> None:
-    """Copy an uploaded file to its staging path (blocking; run in a thread)."""
-    upload.file.seek(0)
-    with open(staging_path, "wb") as staging_file:
-        shutil.copyfileobj(upload.file, staging_file, UPLOAD_CHUNK_SIZE)
+def _save_upload_files(uploads: list[UploadFile], staging_paths: list[str]) -> None:
+    """
+    Copy uploaded files to their staging paths (blocking; run in a thread).
+
+    On any error every staging file is removed here, in the same thread that
+    writes them, so cleanup cannot race a copy that is still running.
+    """
+    try:
+        for upload, staging_path in zip(uploads, staging_paths, strict=True):
+            upload.file.seek(0)
+            with open(staging_path, "wb") as staging_file:
+                shutil.copyfileobj(upload.file, staging_file, UPLOAD_CHUNK_SIZE)
+    except BaseException:
+        for staging_path in staging_paths:
+            Path(staging_path).unlink(missing_ok=True)
+        raise
 
 
 def create_app(
@@ -1685,25 +1696,20 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-        # Write every file before queueing any of them, so a failed batch leaves
-        # nothing behind and can simply be retried. The copy runs in a thread to
-        # keep slow SD-card writes off the event loop.
+        # Write every file before queueing any of them, so a failed write leaves
+        # nothing behind and the batch can simply be retried. The copy runs in a
+        # thread to keep slow SD-card writes off the event loop.
         try:
-            for upload, staging_path in zip(files, staging_paths, strict=True):
-                await asyncio.to_thread(_save_upload_file, upload, staging_path)
-        except BaseException as exc:
-            for staging_path in staging_paths:
-                Path(staging_path).unlink(missing_ok=True)
-            if isinstance(exc, OSError):
-                logger.error(f"Failed to save upload {upload.filename!r}: {exc}")
-                raise HTTPException(status_code=500, detail="Could not save upload.") from exc
-            raise
+            await asyncio.to_thread(_save_upload_files, files, staging_paths)
+        except OSError as exc:
+            logger.error(f"Failed to save upload: {exc}")
+            raise HTTPException(status_code=500, detail="Could not save upload.") from exc
 
         saved: list[str] = []
         for upload, staging_path in zip(files, staging_paths, strict=True):
             try:
                 saved.append(Path(media_ingest_service.complete_upload(staging_path)).name)
-            except OSError as exc:
+            except Exception as exc:
                 for remaining_path in staging_paths[len(saved) :]:
                     Path(remaining_path).unlink(missing_ok=True)
                 logger.error(f"Failed to queue upload {upload.filename!r}: {exc}")

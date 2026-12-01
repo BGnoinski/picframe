@@ -2764,16 +2764,16 @@ def test_api_ingest_upload_saves_files_to_incoming_dir(tmp_path: Path) -> None:
 def test_api_ingest_upload_failure_leaves_nothing_behind(tmp_path: Path) -> None:
     service = _ingest_service(tmp_path)
     client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
-    real_save = app_module._save_upload_file
+    real_copy = app_module.shutil.copyfileobj
     calls = {"count": 0}
 
-    def failing_save(upload: Any, staging_path: str) -> None:
+    def failing_copy(source: Any, destination: Any, length: int = 0) -> None:
         calls["count"] += 1
         if calls["count"] == 2:
             raise OSError(28, "No space left on device")
-        real_save(upload, staging_path)
+        real_copy(source, destination, length)
 
-    with patch.object(app_module, "_save_upload_file", side_effect=failing_save):
+    with patch.object(app_module.shutil, "copyfileobj", side_effect=failing_copy):
         response = client.post(
             "/api/ingest/upload",
             files=[
