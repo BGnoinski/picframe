@@ -598,7 +598,9 @@ and the worker drops any `__network` message whose plugin is not `wifi` or
 whose request is not `status`, `scan` or `connect`. The main process answers
 through `NetworkResultCommand` and the shell's existing `applyPluginData`
 push, so the result reaches the plugin as
-`{ type: 'picframe:data', key: 'network', value }`. Request ids carry a
+`{ type: 'picframe:data', key: 'network', value }`. `status` and `connect`
+answers are the `NetworkStatus` fields plus `web_port`, which the plugin uses
+to show the upload page address. Request ids carry a
 per-load prefix because the shell replays the last cached value into a freshly
 loaded panel.
 

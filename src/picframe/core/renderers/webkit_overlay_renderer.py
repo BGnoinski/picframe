@@ -592,7 +592,8 @@ class WebKitOverlayRenderer(IOverlayController):
         """Run a Wi-Fi plugin request against the network manager.
 
         ``connect`` answers with the status after connecting so the plugin can
-        show the new connection without a second request.
+        show the new connection without a second request. Status answers also
+        carry ``web_port`` so the plugin can show the web interface address.
         """
         if self._network_manager is None:
             return NetworkResultCommand(
@@ -618,7 +619,7 @@ class WebKitOverlayRenderer(IOverlayController):
                 if event.request == NETWORK_REQUEST_CONNECT:
                     logger.info(f"WebKitOverlayRenderer: connecting to Wi-Fi '{event.ssid}'")
                     self._network_manager.connect_wifi(event.ssid, event.password or None)
-                data = asdict(self._network_manager.status())
+                data = {**asdict(self._network_manager.status()), "web_port": self._ws_port}
         except NetworkError as exc:
             logger.warning(f"WebKitOverlayRenderer: network {event.request} failed: {exc}")
             return NetworkResultCommand(

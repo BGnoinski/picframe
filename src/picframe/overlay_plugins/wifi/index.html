@@ -31,6 +31,9 @@
     .pf-wifi__status { margin-top: 12px; color: var(--muted); min-height: 36px; }
     .pf-wifi__status--ok { color: var(--ok); }
     .pf-wifi__status--error { color: var(--danger); }
+    .pf-wifi__addresses { margin-top: 8px; color: var(--muted); font-size: 24px; }
+    .pf-wifi__addresses:empty { display: none; }
+    .pf-wifi__address { font-family: monospace; color: inherit; word-break: break-all; }
     .pf-wifi__view { display: none; flex: 1; flex-direction: column; min-height: 0; margin-top: 20px; }
     .pf-wifi__view--active { display: flex; }
     .pf-wifi__list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
@@ -68,6 +71,7 @@
     <button type="button" id="refresh">Refresh</button>
   </div>
   <div class="pf-wifi__status" id="status">Checking connection...</div>
+  <div class="pf-wifi__addresses" id="addresses"></div>
 
   <div class="pf-wifi__view pf-wifi__view--active" id="listView">
     <div class="pf-wifi__list" id="list"></div>
@@ -111,6 +115,7 @@
       var busy = false;
 
       var statusEl = document.getElementById("status");
+      var addressesEl = document.getElementById("addresses");
       var listView = document.getElementById("listView");
       var joinView = document.getElementById("joinView");
       var listEl = document.getElementById("list");
@@ -138,8 +143,28 @@
         statusEl.className = "pf-wifi__status" + (tone ? " pf-wifi__status--" + tone : "");
       }
 
+      function uploadUrl(host, port) {
+        return "http://" + host + (port && port !== 80 ? ":" + port : "") + "/upload";
+      }
+
+      function renderAddresses(status) {
+        addressesEl.innerHTML = "";
+        if (!status || !status.connected) return;
+        var hosts = [status.hostname, status.ip_address].filter(Boolean);
+        hosts.forEach(function (host, index) {
+          var line = document.createElement("div");
+          line.appendChild(document.createTextNode(index === 0 ? "Upload photos at " : "or "));
+          var url = document.createElement("span");
+          url.className = "pf-wifi__address";
+          url.textContent = uploadUrl(host, status.web_port);
+          line.appendChild(url);
+          addressesEl.appendChild(line);
+        });
+      }
+
       function applyStatus(status) {
         current = status && status.connected ? status.connection : null;
+        renderAddresses(status);
         if (status && !status.wifi_available) {
           setStatus("No Wi-Fi adapter found on this frame.", "error");
         } else if (current) {
