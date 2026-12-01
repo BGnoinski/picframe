@@ -602,10 +602,11 @@ push, so the result reaches the plugin as
 answers are the `NetworkStatus` fields plus `web_port`, which the plugin uses
 to show the upload page address, and `upload_qr`: the QR code for
 `http://<ip>:<port>/upload` as rows of "1"/"0" module strings (built with
-`segno` in `core/utils/qr_code.py`), or null when disconnected. The plugin
-draws it on a canvas with a quiet zone, so it needs no QR library itself. Request ids carry a
-per-load prefix because the shell replays the last cached value into a freshly
-loaded panel.
+`segno` in `core/utils/qr_code.py`), or null when disconnected, without an IP
+address, or if the code cannot be built. The plugin draws it on a canvas with
+a quiet zone, so it needs no QR library itself. Request ids carry a per-load
+prefix because the shell replays the last cached value into a freshly loaded
+panel.
 
 The channel needs no web UI password: it is only reachable from the frame's
 own screen, like the danger-menu reboot and shutdown actions.
