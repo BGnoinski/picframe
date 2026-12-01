@@ -1,6 +1,8 @@
 """Tests for the nmcli network manager adapter."""
 
 import subprocess
+from collections.abc import Iterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
@@ -10,6 +12,7 @@ from picframe.core.exceptions import NetworkError
 from picframe.core.models.network import NetworkStatus, WifiNetwork
 from picframe.infrastructure.os.nmcli_network_manager import (
     NmcliNetworkManager,
+    mdns_hostname,
     split_terse_line,
 )
 
@@ -31,36 +34,138 @@ def test_split_terse_line_unescapes_fields(line: str, expected: list[str]) -> No
     assert split_terse_line(line) == expected
 
 
+@pytest.fixture
+def no_mdns(tmp_path: Path) -> Iterator[None]:
+    with patch(
+        "picframe.infrastructure.os.nmcli_network_manager.AVAHI_SOCKET_PATH",
+        tmp_path / "missing",
+    ):
+        yield
+
+
+@pytest.fixture
+def avahi_running(tmp_path: Path) -> Iterator[None]:
+    socket_path = tmp_path / "socket"
+    socket_path.touch()
+    with patch("picframe.infrastructure.os.nmcli_network_manager.AVAHI_SOCKET_PATH", socket_path):
+        yield
+
+
+@pytest.mark.usefixtures("no_mdns")
 @patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
 def test_status_prefers_connected_wifi(mock_run: Any) -> None:
-    mock_run.return_value = completed(
-        "ethernet:connected:Wired connection 1\n"
-        "wifi:connected:Home\n"
-        "loopback:connected (externally):lo\n"
-    )
+    mock_run.side_effect = [
+        completed(
+            "eth0:ethernet:connected:Wired connection 1\n"
+            "wlan0:wifi:connected:Home\n"
+            "lo:loopback:connected (externally):lo\n"
+        ),
+        completed("192.168.1.42/24\n"),
+    ]
 
     status = NmcliNetworkManager("/usr/bin/nmcli").status()
 
     assert status == NetworkStatus(
-        connected=True, connection="Home", device_type="wifi", wifi_available=True
+        connected=True,
+        connection="Home",
+        device_type="wifi",
+        wifi_available=True,
+        ip_address="192.168.1.42",
     )
-    assert mock_run.call_args.args[0] == [
+    assert mock_run.call_args_list[0].args[0] == [
         "/usr/bin/nmcli",
         "--terse",
         "--fields",
-        "TYPE,STATE,CONNECTION",
+        "DEVICE,TYPE,STATE,CONNECTION",
         "device",
         "status",
     ]
+    assert mock_run.call_args_list[1].args[0] == [
+        "/usr/bin/nmcli",
+        "--get-values",
+        "IP4.ADDRESS",
+        "device",
+        "show",
+        "wlan0",
+    ]
 
 
+@pytest.mark.usefixtures("no_mdns")
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_status_uses_first_of_several_addresses(mock_run: Any) -> None:
+    mock_run.side_effect = [
+        completed("eth0:ethernet:connected:Wired connection 1\n"),
+        completed("10.0.0.5/24 | 10.0.0.6/24\n"),
+    ]
+
+    status = NmcliNetworkManager("/usr/bin/nmcli").status()
+
+    assert status.ip_address == "10.0.0.5"
+    assert status.device_type == "ethernet"
+
+
+@pytest.mark.usefixtures("no_mdns")
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_status_keeps_connection_when_address_lookup_fails(mock_run: Any, caplog: Any) -> None:
+    mock_run.side_effect = [
+        completed("wlan0:wifi:connected:Home\n"),
+        subprocess.CalledProcessError(returncode=10, cmd=["nmcli"], stderr="Error: no device\n"),
+    ]
+
+    status = NmcliNetworkManager("/usr/bin/nmcli").status()
+
+    assert status.connected is True
+    assert status.ip_address is None
+    assert "Could not read the address of wlan0" in caplog.text
+
+
+@pytest.mark.usefixtures("no_mdns")
 @patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
 def test_status_reports_disconnected_wifi(mock_run: Any) -> None:
-    mock_run.return_value = completed("wifi:disconnected:\nloopback:connected (externally):lo\n")
+    mock_run.return_value = completed(
+        "wlan0:wifi:disconnected:\nlo:loopback:connected (externally):lo\n"
+    )
 
     status = NmcliNetworkManager("/usr/bin/nmcli").status()
 
     assert status == NetworkStatus(connected=False, wifi_available=True)
+    assert mock_run.call_count == 1
+
+
+@pytest.mark.usefixtures("avahi_running")
+@patch("picframe.infrastructure.os.nmcli_network_manager.socket.gethostname")
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_status_reports_mdns_hostname(mock_run: Any, mock_hostname: Any) -> None:
+    mock_hostname.return_value = "picframe"
+    mock_run.side_effect = [
+        completed("wlan0:wifi:connected:Home\n"),
+        completed("192.168.1.42/24\n"),
+    ]
+
+    status = NmcliNetworkManager("/usr/bin/nmcli").status()
+
+    assert status.hostname == "picframe.local"
+
+
+@pytest.mark.usefixtures("avahi_running")
+@patch("picframe.infrastructure.os.nmcli_network_manager.socket.gethostname")
+def test_mdns_hostname_strips_domain(mock_hostname: Any) -> None:
+    mock_hostname.return_value = "frame.example.lan"
+
+    assert mdns_hostname() == "frame.local"
+
+
+@pytest.mark.usefixtures("avahi_running")
+@patch("picframe.infrastructure.os.nmcli_network_manager.socket.gethostname")
+def test_mdns_hostname_ignores_localhost(mock_hostname: Any) -> None:
+    mock_hostname.return_value = "localhost"
+
+    assert mdns_hostname() is None
+
+
+@pytest.mark.usefixtures("no_mdns")
+def test_mdns_hostname_is_none_without_avahi() -> None:
+    assert mdns_hostname() is None
 
 
 @patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")

@@ -496,6 +496,7 @@
       "notConnected": "Mit keinem Netzwerk verbunden.",
       "connectedTo": "Verbunden mit {name} ({type}).",
       "unknownNetwork": "einem unbenannten Netzwerk",
+      "addresses": "Andere Geräte in diesem Netzwerk erreichen den Bilderrahmen unter:",
       "unavailable": "Kein nutzbares WLAN-Gerät gefunden, oder die Netzwerkverwaltung ist auf diesem System nicht verfügbar.",
       "scan": "Nach Netzwerken suchen",
       "scanning": "Suche...",

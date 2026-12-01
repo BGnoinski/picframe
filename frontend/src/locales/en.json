@@ -496,6 +496,7 @@
       "notConnected": "Not connected to a network.",
       "connectedTo": "Connected to {name} ({type}).",
       "unknownNetwork": "an unnamed network",
+      "addresses": "Other devices on this network can open the frame at:",
       "unavailable": "No usable Wi-Fi device was found, or network management is not available on this host.",
       "scan": "Scan for networks",
       "scanning": "Scanning...",
