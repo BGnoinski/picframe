@@ -3,7 +3,7 @@ import base64
 import json
 from pathlib import Path
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from PIL import Image
 from starlette.websockets import WebSocketDisconnect
 
+import picframe.api.app as app_module
 from picframe.api.app import _send_websocket_text, create_app, media_event_to_response_dto
 from picframe.core.events.dto import Command
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
@@ -2758,6 +2759,70 @@ def test_api_ingest_upload_saves_files_to_incoming_dir(tmp_path: Path) -> None:
         "IMG_0001.HEIC",
         "clip.mov",
     ]
+
+
+def test_api_ingest_upload_failure_leaves_nothing_behind(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+    real_save = app_module._save_upload_file
+    calls = {"count": 0}
+
+    def failing_save(upload: Any, staging_path: str) -> None:
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise OSError(28, "No space left on device")
+        real_save(upload, staging_path)
+
+    with patch.object(app_module, "_save_upload_file", side_effect=failing_save):
+        response = client.post(
+            "/api/ingest/upload",
+            files=[
+                ("files", ("a.jpg", b"x", "image/jpeg")),
+                ("files", ("b.jpg", b"y", "image/jpeg")),
+            ],
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Could not save upload."
+    assert list((tmp_path / "incoming").iterdir()) == []
+    assert service.get_jobs() == []
+
+
+def test_api_ingest_upload_reports_files_saved_before_a_queue_failure(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+    real_complete = service.complete_upload
+    calls = {"count": 0}
+
+    def failing_complete(staging_path: str) -> str:
+        calls["count"] += 1
+        if calls["count"] == 2:
+            raise OSError(5, "Input/output error")
+        return real_complete(staging_path)
+
+    with patch.object(service, "complete_upload", side_effect=failing_complete):
+        response = client.post(
+            "/api/ingest/upload",
+            files=[
+                ("files", ("a.jpg", b"x", "image/jpeg")),
+                ("files", ("b.jpg", b"y", "image/jpeg")),
+            ],
+        )
+
+    assert response.status_code == 500
+    assert response.json()["detail"] == "Could not save upload. Already saved: a.jpg."
+    assert [p.name for p in (tmp_path / "incoming").iterdir()] == ["a.jpg"]
+
+
+def test_api_ingest_upload_rejects_overlong_name(tmp_path: Path) -> None:
+    service = _ingest_service(tmp_path)
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], media_ingest_service=service))
+
+    response = client.post(
+        "/api/ingest/upload", files=[("files", ("a" * 250 + ".jpg", b"x", "image/jpeg"))]
+    )
+
+    assert response.status_code == 400
 
 
 def test_api_ingest_jobs_lists_uploaded_files_without_paths(tmp_path: Path) -> None:

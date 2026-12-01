@@ -495,6 +495,15 @@ def test_reserve_upload_path_stages_hidden_file_in_incoming_dir(
     assert staging_path.endswith(".IMG_0003.HEIC.part")
 
 
+def test_reserve_upload_path_accepts_long_names_within_limit(mock_config_repo: MagicMock) -> None:
+    service = make_service(mock_config_repo)
+    name = "a" * 196 + ".jpg"
+
+    staging_path = service.reserve_upload_path(name)
+
+    assert len(os.path.basename(staging_path).encode()) <= 255
+
+
 def test_reserve_upload_path_strips_client_directories(mock_config_repo: MagicMock) -> None:
     service = make_service(mock_config_repo)
 
@@ -503,7 +512,19 @@ def test_reserve_upload_path_strips_client_directories(mock_config_repo: MagicMo
     assert staging_path.endswith(".passwd.jpg.part")
 
 
-@pytest.mark.parametrize("filename", ["", "   ", ".hidden.jpg", "upload.jpg.part", "dir/"])
+@pytest.mark.parametrize(
+    "filename",
+    [
+        "",
+        "   ",
+        ".hidden.jpg",
+        "upload.jpg.part",
+        "dir/",
+        "bad\x00name.jpg",
+        "line\nbreak.jpg",
+        "a" * 197 + ".jpg",
+    ],
+)
 def test_reserve_upload_path_rejects_unusable_names(
     mock_config_repo: MagicMock, filename: str
 ) -> None:

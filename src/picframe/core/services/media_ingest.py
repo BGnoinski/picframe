@@ -50,6 +50,8 @@ INGEST_STATE_FAILED = "failed"
 DEFAULT_IMAGE_EXTENSIONS = [".jpg", ".jpeg", ".png", ".heic", ".heif"]
 DEFAULT_VIDEO_EXTENSIONS = [".mp4", ".mkv", ".flv", ".mov", ".avi", ".webm", ".hevc"]
 PARTIAL_SUFFIX = ".part"
+# Upload names are staged with a prefix and suffix; keep the result under NAME_MAX.
+MAX_UPLOAD_NAME_BYTES = 200
 
 
 @dataclass(frozen=True)
@@ -336,11 +338,18 @@ class MediaIngestService:
             str: The staging path to write the upload to.
 
         Raises:
-            ValueError: If the filename is empty, hidden, or a staging name.
+            ValueError: If the filename is empty, hidden, a staging name, too
+                long, or contains control characters.
         """
         name = os.path.basename(filename.replace("\\", "/")).strip()
-        if not name or name.startswith(".") or name.endswith(PARTIAL_SUFFIX):
-            raise ValueError(f"Invalid upload filename '{filename}'")
+        if (
+            not name
+            or name.startswith(".")
+            or name.endswith(PARTIAL_SUFFIX)
+            or any(ord(char) < 32 or ord(char) == 127 for char in name)
+            or len(name.encode("utf-8", errors="surrogateescape")) > MAX_UPLOAD_NAME_BYTES
+        ):
+            raise ValueError(f"Invalid upload filename {filename!r}")
 
         incoming_dir = self._incoming_dir()
         os.makedirs(incoming_dir, exist_ok=True)

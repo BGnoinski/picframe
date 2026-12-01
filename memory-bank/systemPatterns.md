@@ -112,6 +112,7 @@
 - Monitor directory changes go through `IMediaMonitor.set_directories()` rather than direct mutable adapter state.
 
 ## Media Ingest
+- `POST /api/ingest/upload` validates every name first (no control characters, at most 200 bytes so staged names fit NAME_MAX), copies each file to its hidden staging path in a worker thread, and only queues the batch once every file is written; on a write failure all staging files are removed.
 - `/upload` and `/api/ingest/*` are public under the `settings` auth scope unless `model.ingest_upload_auth` is set; the auth middleware asks `MediaIngestService.is_upload_auth_required()` only for those paths.
 - `MediaIngestService` polls `model.ingest_dir` and treats a file as complete once its size is unchanged between scans; hidden and `.part` files are ignored.
 - Publishing is atomic from the media monitor's point of view: output is written or moved to a hidden `.part` file in `pic_dir/<model.ingest_subdir>` and renamed into place. Unusable files move to `model.ingest_failed_dir`; nothing is deleted on failure.
