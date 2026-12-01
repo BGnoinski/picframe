@@ -113,9 +113,12 @@ def make_service(
 
 
 @pytest.fixture(autouse=True)
-def no_renice() -> Iterator[MagicMock]:
-    with patch("picframe.core.services.media_ingest.os.setpriority") as mock_setpriority:
-        yield mock_setpriority
+def tools_installed() -> Iterator[MagicMock]:
+    with patch(
+        "picframe.core.services.media_ingest.shutil.which",
+        side_effect=lambda name: f"/usr/bin/{name}",
+    ) as mock_which:
+        yield mock_which
 
 
 def ffmpeg_popen(process: MagicMock, stderr_text: str = "") -> Any:
@@ -505,16 +508,30 @@ def test_run_ffmpeg_reports_missing_ffmpeg(
 
 
 @patch("picframe.core.services.media_ingest.subprocess.Popen")
-def test_run_ffmpeg_lowers_priority(
-    mock_popen: MagicMock, mock_config_repo: MagicMock, no_renice: MagicMock
-) -> None:
-    process = MagicMock(pid=4321, returncode=0)
+def test_run_ffmpeg_runs_under_nice(mock_popen: MagicMock, mock_config_repo: MagicMock) -> None:
+    process = MagicMock(returncode=0)
     process.poll.return_value = 0
     mock_popen.side_effect = ffmpeg_popen(process)
 
-    make_service(mock_config_repo)._run_ffmpeg(["ffmpeg"], "clip.mp4")
+    make_service(mock_config_repo)._run_ffmpeg(["ffmpeg", "-i", "in.mov"], "clip.mov")
 
-    no_renice.assert_called_once_with(os.PRIO_PROCESS, 4321, 10)
+    assert mock_popen.call_args.args[0] == [
+        "/usr/bin/nice",
+        "-n",
+        "10",
+        "ffmpeg",
+        "-i",
+        "in.mov",
+    ]
+
+
+def test_run_ffmpeg_asks_to_retry_when_ffmpeg_is_missing(
+    mock_config_repo: MagicMock, tools_installed: MagicMock
+) -> None:
+    tools_installed.side_effect = lambda name: None if name == "ffmpeg" else f"/usr/bin/{name}"
+
+    with pytest.raises(IngestRetryLater, match="ffmpeg is not installed"):
+        make_service(mock_config_repo)._run_ffmpeg(["ffmpeg"], "clip.mov")
 
 
 @patch("picframe.core.services.media_ingest.subprocess.Popen")
@@ -690,6 +707,70 @@ def test_process_next_keeps_file_queued_while_ffprobe_is_missing(
     assert source.exists()
     job = service.get_jobs()[0]
     assert (job.state, job.message) == (INGEST_STATE_QUEUED, "ffprobe is not installed")
+    mock_sleep.assert_not_called()
+
+
+def test_waiting_video_does_not_hold_up_other_files(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path], caplog: Any
+) -> None:
+    service = make_service(mock_config_repo)
+    service._probe = MagicMock(side_effect=IngestRetryLater("ffprobe is not installed"))
+    video = ingest_dirs["incoming"] / "clip.mp4"
+    video.write_bytes(b"video")
+    os.utime(video, (1, 1))
+    photo = ingest_dirs["incoming"] / "photo.jpg"
+    photo.write_bytes(b"jpg")
+    service._scan_incoming()
+
+    service._process_next(service._scan_incoming()[0])
+    service._process_next(str(video))
+    service._scan_incoming()
+    ready = service._scan_incoming()
+
+    assert ready == [str(photo)]
+    assert caplog.text.count("Cannot process clip.mp4 yet") == 1
+
+
+def test_source_that_cannot_be_removed_is_not_published_twice(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+
+    with (
+        patch(
+            "picframe.core.services.media_ingest.os.rename",
+            side_effect=OSError(errno.EXDEV, "Invalid cross-device link"),
+        ),
+        patch(
+            "picframe.core.services.media_ingest.os.remove",
+            side_effect=PermissionError("read-only"),
+        ),
+    ):
+        service._process_next(str(source))
+
+    assert os.listdir(ingest_dirs["pictures"] / "uploads") == ["photo.jpg"]
+    assert service.get_jobs()[0].state == INGEST_STATE_DONE
+    service._scan_incoming()
+    assert service._scan_incoming() == []
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_per_file_state_is_forgotten_when_the_file_is_gone(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    service = make_service(mock_config_repo)
+    source = ingest_dirs["incoming"] / "photo.jpg"
+    source.write_bytes(b"jpg")
+    with patch.object(service, "_publish", side_effect=OSError("busy")):
+        service._process_next(str(source))
+    assert service._attempts == {str(source): 1}
+
+    source.unlink()
+    service._scan_incoming()
+
+    assert service._attempts == {}
 
 
 @patch("picframe.core.services.media_ingest.time.sleep")
