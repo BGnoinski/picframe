@@ -307,9 +307,13 @@ class MediaIngestService:
         self._jobs: dict[str, IngestJob] = {}
         self._last_sizes: dict[str, int] = {}
         self._attempts: dict[str, int] = {}
-        # Files that failed and could not be moved aside; skipped until restart.
+        # Files that failed and could not be moved aside, or whose source could
+        # not be removed after publishing; skipped while they stay in place.
         self._abandoned: set[str] = set()
-        self._partials_swept = False
+        # Files waiting for a missing tool, with the time to try them again.
+        self._deferred: dict[str, float] = {}
+        self._retry_messages: dict[str, str] = {}
+        self._next_partial_sweep = 0.0
 
     @staticmethod
     def _read_hardware_model() -> str:
@@ -462,9 +466,9 @@ class MediaIngestService:
                     time.sleep(self._poll_interval)
                     continue
 
-                if not self._partials_swept:
+                if time.monotonic() >= self._next_partial_sweep:
                     self._remove_stale_partials()
-                    self._partials_swept = True
+                    self._next_partial_sweep = time.monotonic() + STALE_PARTIAL_SECONDS
 
                 ready = self._scan_incoming()
                 if not ready:
@@ -485,18 +489,19 @@ class MediaIngestService:
         Unexpected errors (a full disk, a permission problem) are retried a few
         times and then the file is moved to the failed directory, so one bad
         file cannot block the queue or be retried forever. A missing tool is
-        not the file's fault, so the file stays queued until the tool appears.
+        not the file's fault, so the file stays queued and is set aside for a
+        while so other files keep moving.
         """
         filename = os.path.basename(path)
         try:
             self._process_file(path)
         except IngestRetryLater as e:
-            with self._lock:
-                job = self._jobs.get(filename)
-            if job is None or job.message != str(e):
-                logger.warning(f"MediaIngestService: Cannot process {filename} yet: {e}")
-            self._set_job(filename, INGEST_STATE_QUEUED, str(e))
-            self._sleep_while_running(RETRY_LATER_SECONDS)
+            message = str(e)
+            if self._retry_messages.get(path) != message:
+                logger.warning(f"MediaIngestService: Cannot process {filename} yet: {message}")
+                self._retry_messages[path] = message
+            self._deferred[path] = time.monotonic() + RETRY_LATER_SECONDS
+            self._set_job(filename, INGEST_STATE_QUEUED, message)
             return
         except Exception as e:
             attempts = self._attempts.get(path, 0) + 1
@@ -513,12 +518,13 @@ class MediaIngestService:
             logger.error(f"MediaIngestService: Giving up on {filename}: {e}", exc_info=True)
             try:
                 self._fail(path, f"Could not be processed: {e}")
-            except OSError as move_error:
+            except Exception as move_error:
                 logger.error(f"MediaIngestService: Could not move {filename} aside: {move_error}")
                 self._abandoned.add(path)
                 self._set_job(filename, INGEST_STATE_FAILED, f"Could not be processed: {e}")
             return
         self._attempts.pop(path, None)
+        self._retry_messages.pop(path, None)
 
     def _sleep_while_running(self, seconds: float) -> None:
         """Sleep for up to seconds, returning early when the service stops."""
@@ -545,6 +551,9 @@ class MediaIngestService:
                 entries = list(os.scandir(directory))
             except FileNotFoundError:
                 continue
+            except OSError as e:
+                logger.warning(f"MediaIngestService: Could not scan {directory}: {e}")
+                continue
             for entry in entries:
                 if not (entry.name.startswith(".") and entry.name.endswith(PARTIAL_SUFFIX)):
                     continue
@@ -569,12 +578,17 @@ class MediaIngestService:
         incoming_dir = self._incoming_dir()
         os.makedirs(incoming_dir, exist_ok=True)
 
+        now = time.monotonic()
         sizes: dict[str, int] = {}
         candidates: list[tuple[float, str]] = []
         for entry in os.scandir(incoming_dir):
             if not entry.is_file() or entry.name.startswith("."):
                 continue
-            if entry.name.endswith(PARTIAL_SUFFIX) or entry.path in self._abandoned:
+            if entry.name.endswith(PARTIAL_SUFFIX):
+                continue
+            if entry.path in self._abandoned or self._deferred.get(entry.path, 0.0) > now:
+                # Skipped for now, but still present: keep its per-file state.
+                sizes[entry.path] = -1
                 continue
             stat = entry.stat()
             sizes[entry.path] = stat.st_size
@@ -586,7 +600,13 @@ class MediaIngestService:
                 if job is None or job.state in (INGEST_STATE_DONE, INGEST_STATE_FAILED):
                     self._set_job(entry.name, INGEST_STATE_QUEUED)
 
-        self._last_sizes = sizes
+        self._last_sizes = {path: size for path, size in sizes.items() if size >= 0}
+        # Forget per-file state for files that are gone, so a later upload that
+        # reuses a name starts fresh.
+        for state in (self._attempts, self._deferred, self._retry_messages):
+            for path in [path for path in state if path not in sizes]:
+                del state[path]
+        self._abandoned &= set(sizes)
         return [path for _, path in sorted(candidates)]
 
     def _process_file(self, path: str) -> None:
@@ -659,7 +679,7 @@ class MediaIngestService:
 
         final_path = self._unique_path(destination_dir, output_name)
         os.replace(partial_path, final_path)
-        os.remove(path)
+        self._remove_source(path)
         self._set_job(filename, INGEST_STATE_DONE, output=final_path)
         logger.info(f"MediaIngestService: Transcoded {filename} to {final_path}")
 
@@ -679,12 +699,18 @@ class MediaIngestService:
         resume_temperature = self._config_float("model.ingest_resume_temperature", 65.0)
         # ffmpeg's error output goes to a file rather than a pipe: a pipe is only
         # drained after exit, and a full pipe would block ffmpeg forever.
+        if shutil.which(command[0]) is None:
+            raise IngestRetryLater("ffmpeg is not installed")
+        # Start ffmpeg through nice so every thread it creates runs at the lower
+        # priority; renicing after start would miss threads already created.
+        nice = shutil.which("nice")
+        if nice is not None:
+            command = [nice, "-n", str(FFMPEG_NICENESS), *command]
         with tempfile.TemporaryFile(mode="w+", encoding="utf-8", errors="replace") as stderr_file:
             try:
                 process = subprocess.Popen(command, stdout=subprocess.DEVNULL, stderr=stderr_file)
             except FileNotFoundError as e:
                 raise IngestRetryLater("ffmpeg is not installed") from e
-            self._lower_priority(process.pid)
 
             paused = False
             try:
@@ -718,14 +744,6 @@ class MediaIngestService:
         if process.returncode != 0:
             return False, error or f"exit code {process.returncode}"
         return True, ""
-
-    @staticmethod
-    def _lower_priority(pid: int) -> None:
-        """Run ffmpeg at a lower CPU priority than the slideshow."""
-        try:
-            os.setpriority(os.PRIO_PROCESS, pid, FFMPEG_NICENESS)
-        except OSError as e:
-            logger.debug(f"MediaIngestService: Could not lower ffmpeg priority: {e}")
 
     @staticmethod
     def _stop_process(process: "subprocess.Popen[bytes]", paused: bool) -> None:
@@ -793,8 +811,24 @@ class MediaIngestService:
         except Exception:
             self._remove_quietly(partial_path)
             raise
-        os.remove(path)
+        self._remove_source(path)
         return final_path
+
+    def _remove_source(self, path: str) -> None:
+        """
+        Remove an incoming file once its output is in the library.
+
+        Failing here must not fail the job: the output already exists, and a
+        retry would publish a second copy. The file is skipped instead.
+        """
+        try:
+            os.remove(path)
+        except OSError as e:
+            logger.error(
+                f"MediaIngestService: Published {os.path.basename(path)} but could not "
+                f"remove it from the incoming directory: {e}"
+            )
+            self._abandoned.add(path)
 
     @staticmethod
     def _remove_quietly(path: str) -> None:

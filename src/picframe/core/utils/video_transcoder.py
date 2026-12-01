@@ -77,6 +77,7 @@ def build_ffmpeg_command(source: str, destination: str, target: TranscodeTarget)
         "-hide_banner",
         "-loglevel",
         "error",
+        "-nostats",
         "-nostdin",
         "-y",
         "-noautorotate",
