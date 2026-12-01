@@ -2836,6 +2836,33 @@ def test_api_network_wifi_connect_reports_failure() -> None:
     assert "Secrets were required" in response.json()["detail"]
 
 
+@pytest.mark.parametrize(
+    ("origin", "host", "expected_status"),
+    [
+        ("http://evil.example", "picframe.local:9000", 403),
+        ("null", "picframe.local:9000", 403),
+        ("http://picframe.local:9000", "picframe.local:9000", 200),
+        ("http://picframe.local:5173", "picframe.local:9000", 200),
+        (None, "picframe.local:9000", 200),
+    ],
+)
+def test_api_network_wifi_connect_rejects_cross_site_requests(
+    origin: str | None, host: str, expected_status: int
+) -> None:
+    manager = FakeNetworkManager()
+    client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
+    headers = {"host": host}
+    if origin is not None:
+        headers["origin"] = origin
+
+    response = client.post(
+        "/api/network/wifi/connect", json={"ssid": "Home", "password": "x"}, headers=headers
+    )
+
+    assert response.status_code == expected_status
+    assert len(manager.connect_calls) == (1 if expected_status == 200 else 0)
+
+
 def test_api_network_wifi_connect_rejects_empty_ssid() -> None:
     manager = FakeNetworkManager()
     client = ASGITestClient(create_app(cors_allowed_origins=["*"], network_manager=manager))
