@@ -53,6 +53,7 @@ from picframe.core.renderers.webkit_overlay_renderer import (
     _layer_shell_typelib_present,
     _resolve_layer_shell_so,
 )
+from picframe.core.utils.qr_code import qr_matrix
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
 
 
@@ -1126,6 +1127,7 @@ def test_network_request_status_and_scan(
             "hostname": "picframe.local",
             "ip_address": "192.168.1.42",
             "web_port": 8123,
+            "upload_qr": qr_matrix("http://192.168.1.42:8123/upload"),
         },
     )
     assert scan.ok is True
@@ -1152,6 +1154,8 @@ def test_network_request_connect_returns_new_status(
     assert open_result.ok is True
     assert result.data["connection"] == "Home"
     assert result.data["web_port"] == 8123
+    # Connected but without an address: no QR code to show.
+    assert result.data["upload_qr"] is None
 
 
 def test_network_request_connect_failure_and_validation(
@@ -1209,3 +1213,60 @@ def test_network_request_answers_on_unexpected_errors(
     assert result.request_id == "r1"
     assert result.error == "The frame could not complete the request."
     assert "failed unexpectedly" in caplog.text
+
+
+def test_network_status_skips_qr_code_when_disconnected(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(connected=False, ip_address=None)
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+
+    result = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r1", request="status")
+    )
+
+    assert result.ok is True
+    assert result.data["upload_qr"] is None
+
+
+def test_network_status_survives_qr_code_failure(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(connected=True, ip_address="10.0.0.5")
+    renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
+
+    with patch(
+        "picframe.core.renderers.webkit_overlay_renderer.qr_matrix",
+        side_effect=ValueError("data too long"),
+    ):
+        result = renderer._handle_network_request(
+            NetworkRequestEvent(request_id="r1", request="status")
+        )
+
+    assert result.ok is True
+    assert result.data["upload_qr"] is None
+    assert "Could not build the upload QR code" in caplog.text
+
+
+def test_network_status_qr_code_omits_default_http_port(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(connected=True, ip_address="10.0.0.5")
+    renderer = WebKitOverlayRenderer(
+        event_publisher=mock_publisher,
+        event_subscriber=mock_subscriber,
+        plugin_loader=plugin_loader,
+        html_dir=str(tmp_path),
+        plugin_dir=str(tmp_path),
+        ws_port=80,
+        network_manager=manager,
+    )
+
+    result = renderer._handle_network_request(
+        NetworkRequestEvent(request_id="r1", request="status")
+    )
+
+    assert result.data["upload_qr"] == qr_matrix("http://10.0.0.5/upload")

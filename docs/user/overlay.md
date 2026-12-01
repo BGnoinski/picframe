@@ -166,6 +166,8 @@ the password stays so it can be corrected. While connected, the panel also
 shows where to upload photos from a phone or computer on the same network:
 `http://<hostname>.local:9000/upload` when `avahi-daemon` is running, and the
 frame's IP address as a fallback for devices that cannot open `.local` names.
+A QR code next to the addresses opens the upload page (by IP address) straight
+from a phone's camera.
 
 It uses the same NetworkManager (`nmcli`) support as Settings > Http > Wi-Fi,
 so the same requirements apply (see the Wi-Fi section of the user manual). The

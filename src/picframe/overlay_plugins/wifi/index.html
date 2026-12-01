@@ -31,8 +31,12 @@
     .pf-wifi__status { margin-top: 12px; color: var(--muted); min-height: 36px; }
     .pf-wifi__status--ok { color: var(--ok); }
     .pf-wifi__status--error { color: var(--danger); }
-    .pf-wifi__addresses { margin-top: 8px; color: var(--muted); font-size: 24px; }
+    .pf-wifi__upload { display: flex; align-items: center; gap: 20px; margin-top: 8px; }
+    .pf-wifi__addresses { flex: 1; min-width: 0; color: var(--muted); font-size: 24px; }
     .pf-wifi__addresses:empty { display: none; }
+    .pf-wifi__qr { margin: 0; flex: none; text-align: center; color: var(--muted); font-size: 20px; }
+    .pf-wifi__qr[hidden] { display: none; }
+    .pf-wifi__qr canvas { display: block; margin: 0 auto 6px; border-radius: 8px; }
     .pf-wifi__address { font-family: monospace; color: inherit; word-break: break-all; }
     .pf-wifi__view { display: none; flex: 1; flex-direction: column; min-height: 0; margin-top: 20px; }
     .pf-wifi__view--active { display: flex; }
@@ -71,7 +75,13 @@
     <button type="button" id="refresh">Refresh</button>
   </div>
   <div class="pf-wifi__status" id="status">Checking connection...</div>
-  <div class="pf-wifi__addresses" id="addresses"></div>
+  <div class="pf-wifi__upload">
+    <div class="pf-wifi__addresses" id="addresses"></div>
+    <figure class="pf-wifi__qr" id="qr" hidden>
+      <canvas id="qrCanvas"></canvas>
+      <figcaption>Scan to upload</figcaption>
+    </figure>
+  </div>
 
   <div class="pf-wifi__view pf-wifi__view--active" id="listView">
     <div class="pf-wifi__list" id="list"></div>
@@ -96,6 +106,7 @@
       // Requests go to the overlay shell as { type: "picframe:network", ... };
       // the shell relays them to the frame only when they come from this
       // plugin. Answers arrive as { type: "picframe:data", key: "network" }.
+      var QR_SIZE = 220;
       var REQUEST_TIMEOUT_MS = 70000;
       var MAX_PASSWORD = 63;
       var LETTERS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
@@ -116,6 +127,8 @@
 
       var statusEl = document.getElementById("status");
       var addressesEl = document.getElementById("addresses");
+      var qrEl = document.getElementById("qr");
+      var qrCanvas = document.getElementById("qrCanvas");
       var listView = document.getElementById("listView");
       var joinView = document.getElementById("joinView");
       var listEl = document.getElementById("list");
@@ -162,9 +175,37 @@
         });
       }
 
+      // Draws the QR code rows sent by the frame ("1" dark, "0" light) with
+      // the white quiet zone phone cameras need around it.
+      function renderQr(rows) {
+        if (!rows || !rows.length) {
+          qrEl.hidden = true;
+          return;
+        }
+        var quiet = 4;
+        var total = rows.length + quiet * 2;
+        var module = Math.max(1, Math.floor(QR_SIZE / total));
+        var size = module * total;
+        qrCanvas.width = size;
+        qrCanvas.height = size;
+        var context = qrCanvas.getContext("2d");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, size, size);
+        context.fillStyle = "#000000";
+        rows.forEach(function (row, y) {
+          for (var x = 0; x < row.length; x++) {
+            if (row.charAt(x) === "1") {
+              context.fillRect((x + quiet) * module, (y + quiet) * module, module, module);
+            }
+          }
+        });
+        qrEl.hidden = false;
+      }
+
       function applyStatus(status) {
         current = status && status.connected ? status.connection : null;
         renderAddresses(status);
+        renderQr(status && status.connected ? status.upload_qr : null);
         if (status && !status.wifi_available) {
           setStatus("No Wi-Fi adapter found on this frame.", "error");
         } else if (current) {

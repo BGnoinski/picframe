@@ -600,7 +600,10 @@ through `NetworkResultCommand` and the shell's existing `applyPluginData`
 push, so the result reaches the plugin as
 `{ type: 'picframe:data', key: 'network', value }`. `status` and `connect`
 answers are the `NetworkStatus` fields plus `web_port`, which the plugin uses
-to show the upload page address. Request ids carry a
+to show the upload page address, and `upload_qr`: the QR code for
+`http://<ip>:<port>/upload` as rows of "1"/"0" module strings (built with
+`segno` in `core/utils/qr_code.py`), or null when disconnected. The plugin
+draws it on a canvas with a quiet zone, so it needs no QR library itself. Request ids carry a
 per-load prefix because the shell replays the last cached value into a freshly
 loaded panel.
 
