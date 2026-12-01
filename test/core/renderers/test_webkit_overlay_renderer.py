@@ -1079,6 +1079,7 @@ def _network_renderer(
         plugin_loader=plugin_loader,
         html_dir=str(tmp_path),
         plugin_dir=str(tmp_path),
+        ws_port=8123,
         network_manager=network_manager,
     )
 
@@ -1098,7 +1099,12 @@ def test_network_request_status_and_scan(
 ) -> None:
     manager = MagicMock()
     manager.status.return_value = NetworkStatus(
-        connected=True, connection="Home", device_type="wifi", wifi_available=True
+        connected=True,
+        connection="Home",
+        device_type="wifi",
+        wifi_available=True,
+        hostname="picframe.local",
+        ip_address="192.168.1.42",
     )
     manager.scan_wifi.return_value = [WifiNetwork(ssid="Home", signal=80, secured=True)]
     renderer = _network_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, manager)
@@ -1117,6 +1123,9 @@ def test_network_request_status_and_scan(
             "connection": "Home",
             "device_type": "wifi",
             "wifi_available": True,
+            "hostname": "picframe.local",
+            "ip_address": "192.168.1.42",
+            "web_port": 8123,
         },
     )
     assert scan.ok is True
@@ -1142,6 +1151,7 @@ def test_network_request_connect_returns_new_status(
     assert result.ok is True
     assert open_result.ok is True
     assert result.data["connection"] == "Home"
+    assert result.data["web_port"] == 8123
 
 
 def test_network_request_connect_failure_and_validation(

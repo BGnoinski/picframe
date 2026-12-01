@@ -71,6 +71,8 @@ class NetworkStatusResponse(BaseModel):
     connection: str | None = None
     device_type: str | None = None
     wifi_available: bool = False
+    hostname: str | None = None
+    ip_address: str | None = None
 
 
 class WifiNetworkDTO(BaseModel):

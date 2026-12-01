@@ -31,9 +31,14 @@ class NetworkStatus:
         connection: The active connection name (the SSID for Wi-Fi), if any.
         device_type: The active device type, e.g. "wifi" or "ethernet".
         wifi_available: Whether the host has a usable Wi-Fi device.
+        hostname: The host's mDNS name, e.g. "picframe.local", if an mDNS
+                  responder is running.
+        ip_address: The IPv4 address of the active connection, if any.
     """
 
     connected: bool
     connection: str | None = None
     device_type: str | None = None
     wifi_available: bool = False
+    hostname: str | None = None
+    ip_address: str | None = None

@@ -2815,7 +2815,12 @@ class FakeNetworkManager:
 
     def status(self) -> NetworkStatus:
         return NetworkStatus(
-            connected=True, connection="Home", device_type="wifi", wifi_available=True
+            connected=True,
+            connection="Home",
+            device_type="wifi",
+            wifi_available=True,
+            hostname="picframe.local",
+            ip_address="192.168.1.42",
         )
 
     def scan_wifi(self) -> list[WifiNetwork]:
@@ -2840,6 +2845,8 @@ def test_api_network_status_reports_disconnected_without_manager(
         "connection": None,
         "device_type": None,
         "wifi_available": False,
+        "hostname": None,
+        "ip_address": None,
     }
 
 
@@ -2854,6 +2861,8 @@ def test_api_network_status_reports_active_connection() -> None:
         "connection": "Home",
         "device_type": "wifi",
         "wifi_available": True,
+        "hostname": "picframe.local",
+        "ip_address": "192.168.1.42",
     }
 
 

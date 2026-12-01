@@ -172,6 +172,37 @@ EOF
     fi
 }
 
+configure_avahi_service() {
+    local services_dir="/etc/avahi/services"
+    local service_file="$services_dir/picframe.service"
+    local service_tmp
+    local web_port="${PICFRAME_PORT:-9000}"
+
+    if [ ! -d "$services_dir" ]; then
+        echo "  -> avahi-daemon not found; skipping the <hostname>.local announcement"
+        return
+    fi
+
+    service_tmp=$(mktemp)
+    cat > "$service_tmp" <<EOF
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- Announces the Picframe web interface on the local network. -->
+<service-group>
+  <name replace-wildcards="yes">Picframe on %h</name>
+  <service>
+    <type>_http._tcp</type>
+    <port>$web_port</port>
+    <txt-record>path=/</txt-record>
+  </service>
+</service-group>
+EOF
+
+    install -o root -g root -m 0644 "$service_tmp" "$service_file"
+    rm -f "$service_tmp"
+    echo "  -> Announced the web interface as http://$(hostname -s).local:$web_port/"
+}
+
 configure_labwc_kiosk_config() {
     local labwc_config_dir="$1"
     local labwc_config_tmp
@@ -664,6 +695,8 @@ if [ "$ENABLE_SERVICE" = true ]; then
     echo "  -> Creating and enabling systemd service: picframe.service"
     configure_systemd_service
 fi
+
+configure_avahi_service
 
 echo "======================================================="
 echo "Installation and initialization complete!"

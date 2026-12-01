@@ -162,7 +162,10 @@ for secured ones, and shows the current connection. Tap a secured network to
 type its password on the built-in on-screen keyboard (Shift for capitals,
 `#+=` for symbols, Show to check what was typed), then tap Connect. Open
 networks connect straight away. If connecting fails, the reason is shown and
-the password stays so it can be corrected.
+the password stays so it can be corrected. While connected, the panel also
+shows where to upload photos from a phone or computer on the same network:
+`http://<hostname>.local:9000/upload` when `avahi-daemon` is running, and the
+frame's IP address as a fallback for devices that cannot open `.local` names.
 
 It uses the same NetworkManager (`nmcli`) support as Settings > Http > Wi-Fi,
 so the same requirements apply (see the Wi-Fi section of the user manual). The

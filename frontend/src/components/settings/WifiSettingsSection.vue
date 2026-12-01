@@ -14,6 +14,8 @@ interface NetworkStatus {
   connection: string | null
   device_type: string | null
   wifi_available: boolean
+  hostname: string | null
+  ip_address: string | null
 }
 
 interface WifiNetwork {
@@ -44,6 +46,14 @@ const statusText = computed(() => {
     name: status.value.connection || t('settings.wifi.unknownNetwork'),
     type: status.value.device_type || ''
   })
+})
+
+const frameAddresses = computed(() => {
+  if (!status.value?.connected) return []
+  const port = window.location.port ? `:${window.location.port}` : ''
+  return [status.value.hostname, status.value.ip_address]
+    .filter((host): host is string => Boolean(host))
+    .map(host => `${window.location.protocol}//${host}${port}/`)
 })
 
 async function loadStatus() {
@@ -109,6 +119,17 @@ onMounted(() => {
     :description="t('settings.wifi.description')"
   >
     <p class="text-sm text-gray-700 dark:text-gray-300">{{ statusText }}</p>
+
+    <div v-if="frameAddresses.length > 0" class="text-sm text-gray-700 dark:text-gray-300">
+      <p>{{ t('settings.wifi.addresses') }}</p>
+      <ul class="mt-1 space-y-0.5">
+        <li v-for="address in frameAddresses" :key="address">
+          <a :href="address" class="font-mono text-indigo-600 hover:underline dark:text-indigo-400">
+            {{ address }}
+          </a>
+        </li>
+      </ul>
+    </div>
 
     <StatusBanner
       v-if="status && !status.wifi_available"
