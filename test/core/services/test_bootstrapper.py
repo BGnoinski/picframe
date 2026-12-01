@@ -128,8 +128,8 @@ def test_copy_overlay_plugins_copies_builtins(tmp_path: Path) -> None:
 
     plugins_dest = bootstrapper.base_dir / "overlay-plugins"
     assert plugins_dest.is_dir()
-    # The three built-in plugins must be present with their manifest + entry.
-    for plugin_id in ("clock", "weather", "meta"):
+    # The built-in plugins must be present with their manifest + entry.
+    for plugin_id in ("clock", "weather", "meta", "text", "wifi"):
         assert (plugins_dest / plugin_id / "plugin.json").is_file(), plugin_id
         assert (plugins_dest / plugin_id / "index.html").is_file(), plugin_id
 

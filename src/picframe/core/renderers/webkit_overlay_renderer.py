@@ -625,6 +625,18 @@ class WebKitOverlayRenderer(IOverlayController):
             return NetworkResultCommand(
                 request_id=event.request_id, request=event.request, ok=False, error=str(exc)
             )
+        except Exception as exc:
+            # Always answer, or the panel waits out its full request timeout.
+            logger.error(
+                f"WebKitOverlayRenderer: network {event.request} failed unexpectedly: {exc}",
+                exc_info=True,
+            )
+            return NetworkResultCommand(
+                request_id=event.request_id,
+                request=event.request,
+                ok=False,
+                error="The frame could not complete the request.",
+            )
         return NetworkResultCommand(
             request_id=event.request_id, request=event.request, ok=True, data=data
         )
