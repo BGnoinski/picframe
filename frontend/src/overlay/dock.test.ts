@@ -496,3 +496,74 @@ describe('Dock two-state Play/Pause toggle (#783)', () => {
     expectPlay(toggle())
   })
 })
+
+describe('Dock orientation button', () => {
+  const actions: string[] = []
+  const originalOnAction = callbacks.onAction
+
+  beforeEach(() => {
+    actions.length = 0
+    callbacks.onAction = action => {
+      actions.push(action)
+    }
+  })
+
+  afterEach(() => {
+    callbacks.onAction = originalOnAction
+  })
+
+  function orientationButton(): HTMLButtonElement | null {
+    return dockEl().querySelector<HTMLButtonElement>('[data-dock-role="rotate_display"]')
+  }
+
+  it('is hidden when the config carries no rotation state', () => {
+    apply()
+    expect(orientationButton()).toBeNull()
+  })
+
+  it('is hidden when the output cannot be rotated', () => {
+    apply({ display_rotation: { available: false, rotation: 0, portrait: false } })
+    expect(orientationButton()).toBeNull()
+  })
+
+  it('offers landscape while the picture is portrait', () => {
+    apply({ display_rotation: { available: true, rotation: 0, portrait: true } })
+    const btn = orientationButton()!
+    expect(btn.getAttribute('aria-label')).toBe('Switch to landscape')
+    expect(btn.querySelector('svg')).toBeTruthy()
+  })
+
+  it('offers portrait while the picture is landscape', () => {
+    apply({ display_rotation: { available: true, rotation: 90, portrait: false } })
+    expect(orientationButton()!.getAttribute('aria-label')).toBe('Switch to portrait')
+  })
+
+  it('sits just before the system (danger) button', () => {
+    apply({ display_rotation: { available: true, rotation: 0, portrait: true } })
+    const btn = orientationButton()!
+    expect(btn.nextElementSibling?.classList.contains('pf-dock-danger')).toBe(true)
+  })
+
+  it('asks for confirmation before emitting rotate_display', () => {
+    apply({ display_rotation: { available: true, rotation: 0, portrait: true } })
+    orientationButton()!.click()
+    expect(actions).toEqual([])
+    expect(dockRoot.querySelector('#pf-confirm-title')!.textContent).toBe('Switch to landscape?')
+    dockRoot.querySelector<HTMLButtonElement>('.pf-confirm-ok')!.click()
+    expect(actions).toEqual(['rotate_display'])
+  })
+
+  it('does nothing when the confirmation is cancelled', () => {
+    apply({ display_rotation: { available: true, rotation: 0, portrait: true } })
+    orientationButton()!.click()
+    dockRoot.querySelector<HTMLButtonElement>('.pf-confirm-cancel')!.click()
+    expect(actions).toEqual([])
+    expect(dockRoot.querySelector('#pf-confirm-modal')).toBeNull()
+  })
+
+  it('hides again when a later config drops the rotation state', () => {
+    apply({ display_rotation: { available: true, rotation: 0, portrait: true } })
+    apply()
+    expect(orientationButton()).toBeNull()
+  })
+})

@@ -80,11 +80,34 @@ The whole overlay area captures input and routes it as playback commands:
 Mouse, touch, and pen all go through the same Pointer Events path, so the
 overlay works identically once a touchscreen is connected.
 
+### Portrait / landscape button
+
+When Picframe finds the screen it drives (for example `DSI-2` on the Touch
+Display 2), the dock shows an orientation button just before the System (power)
+button. Its icon is the shape the screen will switch to: a wide rectangle
+("Switch to landscape") while the picture is portrait, a tall one ("Switch to
+portrait") while it is landscape. The button switches between the screen's
+native orientation and a quarter turn (`viewer.display_rotation` 0 and 90).
+
+Switching asks for confirmation first, because Picframe restarts to turn the
+screen: the picture renderer and the video player size themselves once at
+startup and cannot follow a live change of the screen size. The screen goes
+blank for a few seconds, then comes back in the new orientation. The new
+rotation is saved, so it is kept across restarts and reboots, and the
+touchscreen is recalibrated to match. The restart uses the same sudoers rule as
+the System menu's "Restart Picframe"; without it the rotation is saved but takes
+effect only at the next manual restart.
+
+The button is hidden when no rotatable screen is found (for example when
+`wlr-randr` is missing or the compositor does not support output management).
+For 180 or 270 degrees, use the Display Rotation setting in the web UI.
+
 ### Dock hover labels
 
 When you use a **mouse**, resting the pointer on a dock icon for a moment shows
 a small label above it — "Previous", "Play / Pause", "Next", the plugin's
-display name (e.g. "Clock", "Weather"), or "System" for the power menu. This is a
+display name (e.g. "Clock", "Weather"), "Switch to landscape" or "Switch to
+portrait" for the orientation button, or "System" for the power menu. This is a
 mouse-only convenience; touch and keyboard users get the same text via the
 icon's accessibility label.
 

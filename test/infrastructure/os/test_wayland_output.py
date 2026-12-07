@@ -132,3 +132,25 @@ def test_resolve_name_picks_the_dsi_panel_for_auto() -> None:
 def test_resolve_name_replaces_the_legacy_default_on_a_dsi_host() -> None:
     runner = FakeRunner(completed(0, PI_JSON))
     assert WaylandDisplayOutput(runner=runner).resolve_name("HDMI-A-1") == "DSI-2"
+
+
+def test_set_rotation_runs_wlr_randr_transform() -> None:
+    runner = FakeRunner(completed(0))
+    assert WaylandDisplayOutput(runner=runner).set_rotation("DSI-2", 90) is True
+    assert runner.commands == [["wlr-randr", "--output", "DSI-2", "--transform", "90"]]
+
+
+def test_set_rotation_zero_uses_the_normal_transform() -> None:
+    runner = FakeRunner(completed(0))
+    WaylandDisplayOutput(runner=runner).set_rotation("DSI-2", 0)
+    assert runner.commands[0][-1] == "normal"
+
+
+def test_set_rotation_reports_a_wlr_randr_failure() -> None:
+    runner = FakeRunner(completed(1, stderr="unknown output"))
+    assert WaylandDisplayOutput(runner=runner).set_rotation("DSI-9", 90) is False
+
+
+def test_set_rotation_reports_a_missing_wlr_randr() -> None:
+    runner = FakeRunner(FileNotFoundError("wlr-randr"))
+    assert WaylandDisplayOutput(runner=runner).set_rotation("DSI-2", 90) is False

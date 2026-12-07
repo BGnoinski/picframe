@@ -35,6 +35,25 @@ def test_viewer_display_schedule_defaults_match_seed_config() -> None:
         assert seed_viewer[key] == viewer[key], key
 
 
+def test_viewer_display_output_defaults_match_seed_config() -> None:
+    seed_path = Path(__file__).parents[2] / "src" / "picframe" / "config" / "default_config.yaml"
+    seed_viewer = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["viewer"]
+    viewer = AppConfig().viewer.model_dump()
+
+    for key in ("display_hdmi", "display_rotation"):
+        assert seed_viewer[key] == viewer[key], key
+    assert viewer["display_rotation"] == 0
+
+
+def test_frontend_config_schema_lists_display_rotation() -> None:
+    schema_path = Path(__file__).parents[2] / "frontend" / "src" / "configSchema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    rotation = schema["viewer"]["display_rotation"]
+    assert rotation["type"] == "integer"
+    assert rotation["options"] == [0, 90, 180, 270]
+
+
 def test_viewer_mat_images_preserves_boolean_disabled() -> None:
     config = AppConfig(viewer={"mat_images": False})
 

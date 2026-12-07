@@ -13,6 +13,8 @@
  * keyboard router; the danger-menu actions (display_off/restart_service/
  * reboot_host/shutdown_host/stop) are confirmed in the shell before being
  * sent (#763, #740). `stop` exits picframe via `Command.STOP`.
+ * `rotate_display` (the dock's orientation button, also confirmed) switches
+ * between portrait and landscape, which restarts Picframe.
  * `__request_config` is the boot handshake. */
 export type InputAction =
   | 'prev'
@@ -23,6 +25,7 @@ export type InputAction =
   | 'reboot_host'
   | 'shutdown_host'
   | 'stop'
+  | 'rotate_display'
   | '__request_config'
 
 /** Overlay display duration policy. */
@@ -153,9 +156,22 @@ export interface OverlayShellConfig {
    * (bottom-center, 16px, inherit global idle). */
   dock_layout?: DockLayout
   plugin_config?: Record<string, Record<string, unknown>>
+  /** Display rotation for the dock's orientation button. Absent or
+   * `available: false` hides the button (no rotatable output was found). */
+  display_rotation?: DisplayRotationState
   _plugins?: PluginEntry[]
   _ws_port?: number
   _plugin_uri?: string
+}
+
+/** The rotation in effect on the output Picframe drives, from the worker. */
+export interface DisplayRotationState {
+  /** Whether the output was found and can be rotated. */
+  available: boolean
+  /** Rotation in effect, in degrees (0, 90, 180 or 270). */
+  rotation: number
+  /** Whether the picture is portrait now; the button offers the other one. */
+  portrait: boolean
 }
 
 /** Per-edge content offset (px) inside each plugin panel, shared by all

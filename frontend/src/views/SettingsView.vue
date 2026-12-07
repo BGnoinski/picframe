@@ -144,6 +144,11 @@ const fontExtensions = ['.ttf', '.otf']
 const certificateExtensions = ['.pem', '.crt', '.cer', '.key']
 const logLevelOptions = ['DEBUG', 'INFO', 'WARNING', 'ERROR', 'CRITICAL']
 const serviceRestartViewerKeys = ['use_glx', 'use_sdl2']
+// Restart-required viewer settings that hold a value rather than a flag. The
+// display rotation is applied to the output once, at startup, because the
+// picture renderer cannot follow a live change of the screen size.
+const serviceRestartViewerValueKeys = ['display_rotation']
+const displayRotationOptions = [0, 90, 180, 270]
 const authScopeOptions = computed(() => [
   { value: 'none', label: t('settings.auth.scopeNone') },
   { value: 'settings', label: t('settings.auth.scopeSettings') },
@@ -322,9 +327,11 @@ function normalizeAuthScope(value: unknown, enabled?: boolean): AuthScope {
 function serviceRestartSettingsChanged() {
   const savedViewer = config.value?.viewer || {}
   const draftViewer = localConfig.value?.viewer || {}
-  const viewerChanged = serviceRestartViewerKeys.some(
-    key => Boolean(savedViewer[key]) !== Boolean(draftViewer[key])
-  )
+  const viewerChanged =
+    serviceRestartViewerKeys.some(key => Boolean(savedViewer[key]) !== Boolean(draftViewer[key])) ||
+    serviceRestartViewerValueKeys.some(
+      key => Number(savedViewer[key] ?? 0) !== Number(draftViewer[key] ?? 0)
+    )
   // The WebKitGTK touch overlay renderer starts only at service startup
   // (main.py composition root); there is no dynamic start/stop. Toggling its
   // master enable therefore requires a restart to take effect, exactly like
@@ -340,6 +347,9 @@ function restoreServiceRestartSettings() {
   if (draftViewer) {
     for (const key of serviceRestartViewerKeys) {
       draftViewer[key] = Boolean(savedViewer[key])
+    }
+    for (const key of serviceRestartViewerValueKeys) {
+      draftViewer[key] = Number(savedViewer[key] ?? 0)
     }
   }
   if (localConfig.value?.overlay) {
@@ -958,6 +968,19 @@ function setBackgroundColor(event: Event) {
                   type="text"
                   class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                 />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('display_rotation')"
+                :help="sectionHelp('viewer', 'display_rotation')"
+              >
+                <select
+                  v-model.number="localConfig.viewer.display_rotation"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option v-for="degrees in displayRotationOptions" :key="degrees" :value="degrees">
+                    {{ t('settings.displayRotationOption', { degrees }) }}
+                  </option>
+                </select>
               </FieldRow>
               <FieldRow
                 :label="formatLabel('display_schedule_enabled')"

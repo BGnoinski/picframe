@@ -30,6 +30,7 @@ from picframe.core.events.dto import (
     TransitionCompletedEvent,
 )
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
+from picframe.core.models.display import touch_calibration_matrix
 from picframe.core.models.media import DisplayItem, DisplayLayout
 from picframe.core.renderers.animation_controller import AnimationController, RenderState
 from picframe.core.renderers.components.clock_renderer import ClockRenderer
@@ -96,10 +97,15 @@ class Pi3dRenderer(IRenderer):
 
     @staticmethod
     def _service_restart_signature(config: RendererConfig) -> tuple[Any, ...]:
-        """Return display backend fields that require restarting Picframe."""
+        """Return display backend fields that require restarting Picframe.
+
+        ``display_rotation`` is here because pi3d cannot follow a live output
+        resize: the rotation is applied at startup, before the display exists.
+        """
         return (
             config.use_glx,
             config.use_sdl2,
+            config.display_rotation,
         )
 
     @staticmethod
@@ -394,7 +400,7 @@ class Pi3dRenderer(IRenderer):
             config_dir.mkdir(parents=True, exist_ok=True)
             config_path = config_dir / "rc.xml"
             config_path.write_text(
-                self._labwc_config_xml(geometry),
+                self._labwc_config_xml(geometry, self._config.display_rotation),
                 encoding="utf-8",
             )
         except OSError as exc:
@@ -556,10 +562,33 @@ class Pi3dRenderer(IRenderer):
             f'                fixedPosition="yes">{actions}</windowRule>'
         )
 
+    @staticmethod
+    def _labwc_touch_calibration_xml(rotation: int) -> str:
+        """Return the ``<libinput>`` block that keeps touch aligned when rotated.
+
+        labwc maps a touchscreen's coordinates straight onto the rotated output
+        without rotating them, so a rotated output needs a libinput calibration
+        matrix for touch devices. Nothing is written at 0 degrees, which leaves
+        the device's default (including any udev calibration) in place; labwc
+        resets each device to that default before applying its config.
+        """
+        matrix = touch_calibration_matrix(rotation)
+        if matrix is None:
+            return ""
+        values = " ".join(f"{value:g}" for value in matrix)
+        return (
+            "  <libinput>\n"
+            '    <device category="touch">\n'
+            f"      <calibrationMatrix>{values}</calibrationMatrix>\n"
+            "    </device>\n"
+            "  </libinput>\n"
+        )
+
     @classmethod
     def _labwc_config_xml(
         cls,
         geometry: tuple[int, int, int, int] | None,
+        rotation: int = 0,
     ) -> str:
         x = y = w = h = None
         if geometry is not None:
@@ -593,6 +622,7 @@ class Pi3dRenderer(IRenderer):
             f"{pi3d_title_rule}\n"
             f"{video_rule}\n"
             "  </windowRules>\n"
+            f"{cls._labwc_touch_calibration_xml(rotation)}"
             "</labwc_config>\n"
         )
 

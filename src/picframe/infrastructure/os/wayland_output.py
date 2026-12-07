@@ -19,7 +19,11 @@ import subprocess
 from collections.abc import Callable
 from typing import Any
 
-from picframe.core.models.display import OutputInfo, resolve_output_name
+from picframe.core.models.display import (
+    OutputInfo,
+    resolve_output_name,
+    transform_for_rotation,
+)
 from picframe.core.ports import IDisplayOutput
 
 logger = logging.getLogger(__name__)
@@ -157,3 +161,28 @@ class WaylandDisplayOutput(IDisplayOutput):
                 ", ".join(output.name for output in outputs) or "none listed",
             )
         return name
+
+    def set_rotation(self, name: str, rotation: int) -> bool:
+        """Rotate ``name`` with ``wlr-randr --output NAME --transform T``."""
+        transform = transform_for_rotation(rotation)
+        try:
+            result = self._run(
+                [WLR_RANDR, "--output", name, "--transform", transform],
+                check=False,
+                capture_output=True,
+                text=True,
+                timeout=_TIMEOUT_SECONDS,
+            )
+        except (FileNotFoundError, subprocess.TimeoutExpired, OSError) as exc:
+            logger.error("Could not rotate output %s to %s: %s", name, transform, exc)
+            return False
+        if result.returncode != 0:
+            logger.error(
+                "wlr-randr could not rotate output %s to %s: %s",
+                name,
+                transform,
+                (result.stderr or "").strip(),
+            )
+            return False
+        logger.info("Rotated output %s to transform %s.", name, transform)
+        return True

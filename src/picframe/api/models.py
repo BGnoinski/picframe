@@ -271,6 +271,7 @@ class ViewerConfig(BaseModel):
     display_h: str | None = None
     display_power: str = "0"
     display_hdmi: str = "auto"
+    display_rotation: int = 0
     display_schedule_enabled: bool = False
     display_on_time: str = "07:00"
     display_off_time: str = "22:00"

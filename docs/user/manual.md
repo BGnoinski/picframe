@@ -437,7 +437,8 @@ defaults to `auto`, which uses the output the compositor reports (the first
 enabled one, for example `DSI-2` on the Touch Display 2); an install that still
 carries the old `HDMI-A-1` default on a host without that output is treated the
 same way. Backend toggles
-`viewer.use_glx` and `viewer.use_sdl2` are not live Apply controls. When they
+`viewer.use_glx` and `viewer.use_sdl2`, and `viewer.display_rotation`, are not
+live Apply controls. When they
 change, Settings shows a restart-required dialog; if `picframe.service` is
 active and sudoers allows it, Picframe can save and restart the service, otherwise
 it saves for a manual restart later. HTTP startup fields are managed through CLI
@@ -471,6 +472,17 @@ plaintext JSON at `${PICFRAME_DATA}/basic_auth.json`; after you authenticate,
 Settings shows the saved password so it can be inspected or changed. SSL and
 bearer-token based REST automation are deferred; MQTT security remains the broker
 username/password and optional broker TLS settings.
+
+`viewer.display_rotation` turns the picture by 0 (the default), 90, 180 or 270
+degrees using the Wayland output transform (`wlr-randr --output <name>
+--transform <rotation>`), for example to stand a native portrait panel such as
+the Touch Display 2 in landscape. It is applied once when Picframe starts,
+before the picture renderer, video player and overlay open their windows,
+because they cannot follow a live change of the screen size; changing it
+therefore restarts Picframe. Picframe also writes a matching libinput
+calibration matrix for touch devices into its labwc config, so taps land where
+they are drawn. The touch overlay dock has a portrait/landscape button that
+switches between 0 and 90 (see `docs/user/overlay.md`).
 
 If you forget the Basic Auth password, stop Picframe if needed and delete
 `${PICFRAME_DATA}/basic_auth.json`. On the next start or config reload, Picframe

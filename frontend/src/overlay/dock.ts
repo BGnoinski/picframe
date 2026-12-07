@@ -13,6 +13,7 @@
 import type {
   ContentOffset,
   CurrentMedia,
+  DisplayRotationState,
   DockLayout,
   InputAction,
   OverlayAnchor,
@@ -94,10 +95,33 @@ const SVG_LOGOUT = svgIcon(
     '<line x1="21" y1="12" x2="9" y2="12"/>'
 )
 
+/** Orientation button icons: the screen shape the button switches to. */
+const SVG_LANDSCAPE = svgIcon(
+  '<rect x="2" y="6" width="20" height="12" rx="2"/><line x1="18" y1="10" x2="18" y2="14"/>'
+)
+const SVG_PORTRAIT = svgIcon(
+  '<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="10" y1="18" x2="14" y2="18"/>'
+)
+
+/** Build the confirm entry for the orientation button. The button offers the
+ * orientation the picture is not in now; switching restarts Picframe, so it
+ * is confirmed like the danger-menu actions. */
+export function orientationEntry(state: DisplayRotationState): DangerEntry {
+  const toLandscape = state.portrait
+  return {
+    action: 'rotate_display',
+    label: toLandscape ? 'Switch to landscape' : 'Switch to portrait',
+    icon: toLandscape ? SVG_LANDSCAPE : SVG_PORTRAIT,
+    severe: true,
+    confirmTitle: toLandscape ? 'Switch to landscape?' : 'Switch to portrait?',
+    confirmMessage: 'Picframe will restart to turn the screen. This takes a few seconds.'
+  }
+}
+
 /** Danger-menu entries (#763). Each item shows a confirm modal before firing
  * `onAction` — even display-off (reversible) goes through the dialog for a
  * consistent mental model, so a stray tap never powers anything down. */
-interface DangerEntry {
+export interface DangerEntry {
   action: InputAction
   label: string
   icon: string
@@ -179,6 +203,9 @@ export class Dock {
   /** Per-edge content offset (px), shared by all plugins; forwarded to each
    * plugin iframe so it can pad its content from the matching panel edge. */
   private contentOffset: ContentOffset = { top: 0, bottom: 0, left: 0, right: 0 }
+  /** Rotation state for the orientation button; null (or not available)
+   * hides the button. */
+  private displayRotation: DisplayRotationState | null = null
   /** Dock placement (#758): position/margin/idle_hide_seconds. Applied inline
    * to `#pf-dock` in `render()` (the `pf-anchor-*` classes hardcode 12px, so
    * the dock uses inline styles to keep `margin` configurable). */
@@ -349,6 +376,7 @@ export class Dock {
     this.pluginConfig = config.plugin_config ?? {}
     this.contentOffset = config.content_offset ?? { top: 0, bottom: 0, left: 0, right: 0 }
     this.dockLayout = config.dock_layout ?? this.dockLayout
+    this.displayRotation = config.display_rotation ?? null
     this.visiblePlugins = this.resolveVisiblePlugins(config)
     this.render()
   }
@@ -550,6 +578,11 @@ export class Dock {
       children.push(...enabled.map(p => this.buildIcon(p)))
     }
     children.push(this.buildDivider())
+    // The orientation button sits with the system controls; it is shown only
+    // when the worker found an output it can rotate.
+    if (this.displayRotation?.available) {
+      children.push(this.buildOrientationButton(this.displayRotation))
+    }
     children.push(this.buildDangerButton())
     // #777: snapshot the focused dock button's identity before the rebuild so
     // focus can be restored to the rebuilt equivalent (replaceChildren drops
@@ -753,6 +786,24 @@ export class Dock {
     btn.addEventListener('click', e => {
       e.stopPropagation()
       this.callbacks.onAction(action)
+    })
+    return btn
+  }
+
+  /** Build the portrait/landscape button. It opens a confirm dialog because
+   * switching restarts Picframe (the screen goes blank for a few seconds). */
+  private buildOrientationButton(state: DisplayRotationState): HTMLElement {
+    const entry = orientationEntry(state)
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'pf-dock-icon'
+    btn.setAttribute('data-dock-role', 'rotate_display')
+    btn.setAttribute('aria-label', entry.label)
+    btn.setAttribute('data-tooltip', entry.label)
+    btn.innerHTML = entry.icon
+    btn.addEventListener('click', e => {
+      e.stopPropagation()
+      this.openConfirm(entry)
     })
     return btn
   }

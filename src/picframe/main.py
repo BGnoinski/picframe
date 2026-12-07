@@ -108,6 +108,20 @@ def run_picframe(
     from picframe.core.services.system_manager import SystemManager
 
     system_manager = SystemManager(event_bus, hal_adapters.system_manager)
+
+    # Rotate the output to viewer.display_rotation before the renderer, video
+    # worker and overlay create their windows: none of them follow a live
+    # output resize, so a rotation change is applied by restarting Picframe.
+    from picframe.core.services.display_rotation import DisplayRotationService
+
+    display_rotation_service = DisplayRotationService(
+        event_bus,
+        event_bus,
+        _config_repo,
+        hal_adapters.display_output,
+        display_output,
+    )
+    display_rotation_service.apply_configured_rotation()
     hardware_input_service = HardwareInputService(
         event_bus=event_bus,
         hardware_input_adapter=hal_adapters.hardware_input,
@@ -228,6 +242,7 @@ def run_picframe(
         overlay_config=dict(overlay_config_section),
         time_fade=renderer_config.time_fade,
         network_manager=hal_adapters.network_manager,
+        display_rotation_state=display_rotation_service.dock_state,
     )
     if overlay_enabled and overlay_controller.is_available():
         logger.info("Starting overlay controller (WebKitGTK).")

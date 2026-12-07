@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from picframe.core.events.dto import RendererConfig
+from picframe.core.models.display import normalize_rotation
 from picframe.core.services.resource_paths import (
     PICFRAME_DATA_TOKEN,
     ResourcePaths,
@@ -38,6 +39,9 @@ def build_renderer_config(
         display_y=int(config_repository.get_app_config("viewer.display_y", 0)),
         display_w=_optional_int(config_repository.get_app_config("viewer.display_w")),
         display_h=_optional_int(config_repository.get_app_config("viewer.display_h")),
+        display_rotation=normalize_rotation(
+            config_repository.get_app_config("viewer.display_rotation", 0)
+        ),
         fps=int(config_repository.get_app_config("viewer.fps", 20)),
         background=tuple(
             config_repository.get_app_config("viewer.background", [0.0, 0.0, 0.0, 1.0])

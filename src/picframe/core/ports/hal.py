@@ -117,6 +117,19 @@ class IDisplayOutput(Protocol):
         """
         ...
 
+    def set_rotation(self, name: str, rotation: int) -> bool:
+        """
+        Rotate an output.
+
+        Args:
+            name: The output to rotate.
+            rotation: 0, 90, 180 or 270 degrees.
+
+        Returns:
+            bool: True when the compositor accepted the rotation.
+        """
+        ...
+
 
 class IHardwareInput(Protocol):
     """

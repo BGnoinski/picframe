@@ -33,6 +33,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_PREV,
     INPUT_ACTION_REBOOT_HOST,
     INPUT_ACTION_RESTART_SERVICE,
+    INPUT_ACTION_ROTATE_DISPLAY,
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
@@ -793,6 +794,7 @@ def test_command_for_input_action_mapping() -> None:
     assert _command_for_input_action(INPUT_ACTION_REBOOT_HOST) == Command.REBOOT_HOST
     assert _command_for_input_action(INPUT_ACTION_SHUTDOWN_HOST) == Command.SHUTDOWN_HOST
     assert _command_for_input_action(INPUT_ACTION_STOP) == Command.STOP
+    assert _command_for_input_action(INPUT_ACTION_ROTATE_DISPLAY) == Command.ROTATE_DISPLAY
     assert _command_for_input_action("??") is None
 
 
@@ -1446,3 +1448,28 @@ def test_start_worker_reports_an_error_when_the_system_mesa_also_fails(
     assert renderer._running is False
     event = mock_publisher.publish.call_args.args[0]
     assert "no display" in event.message
+
+
+def test_worker_config_carries_display_rotation_state(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+) -> None:
+    """The dock's orientation button state is read fresh for every config push."""
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    state = {"available": True, "rotation": 0, "portrait": True}
+    renderer._display_rotation_state = lambda: state
+    renderer._overlay_config = {"enabled": True}
+    assert renderer._worker_config()["display_rotation"] == state
+    assert "display_rotation" not in renderer._overlay_config
+
+
+def test_worker_config_omits_display_rotation_without_a_provider(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    assert "display_rotation" not in renderer._worker_config()

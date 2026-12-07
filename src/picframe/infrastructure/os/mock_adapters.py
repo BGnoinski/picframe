@@ -79,6 +79,11 @@ class MockDisplayOutput(IDisplayOutput):
         """Resolve the configured name against an empty output list."""
         return resolve_output_name(configured, [])
 
+    def set_rotation(self, name: str, rotation: int) -> bool:
+        """Rotation is not available without a compositor."""
+        logger.info("MockDisplayOutput: cannot rotate %s to %s degrees.", name, rotation)
+        return False
+
 
 class MockHardwareInput(IHardwareInput):
     """Mock implementation of IHardwareInput."""

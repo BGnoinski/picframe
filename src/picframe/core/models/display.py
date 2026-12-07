@@ -40,6 +40,60 @@ class OutputInfo:
         return self.height > self.width > 0
 
 
+#: Rotations ``viewer.display_rotation`` accepts, in degrees.
+VALID_ROTATIONS = (0, 90, 180, 270)
+
+#: Wayland output transform name for each rotation (``wlr-randr --transform``).
+#: Wayland rotates the content counter-clockwise by the given angle.
+_TRANSFORMS = {0: "normal", 90: "90", 180: "180", 270: "270"}
+
+#: libinput calibration matrix (first two rows, row-major) that keeps a
+#: touchscreen aligned with its rotated output. The compositor maps the
+#: device's normalized coordinates straight onto the rotated output, so the
+#: matrix turns panel coordinates into the rotated output's coordinates. For
+#: transform 90 a touch at panel point (x, y) is at output point (1 - y, x).
+_TOUCH_CALIBRATION = {
+    90: (0.0, -1.0, 1.0, 1.0, 0.0, 0.0),
+    180: (-1.0, 0.0, 1.0, 0.0, -1.0, 1.0),
+    270: (0.0, 1.0, 0.0, -1.0, 0.0, 1.0),
+}
+
+
+def normalize_rotation(value: object) -> int:
+    """Return ``value`` as one of :data:`VALID_ROTATIONS`, or 0 when invalid."""
+    try:
+        rotation = int(str(value).strip())
+    except (TypeError, ValueError):
+        return 0
+    return rotation if rotation in VALID_ROTATIONS else 0
+
+
+def transform_for_rotation(rotation: int) -> str:
+    """Return the Wayland transform name for a rotation in degrees."""
+    return _TRANSFORMS[normalize_rotation(rotation)]
+
+
+def toggled_rotation(rotation: int) -> int:
+    """Return the rotation that switches between portrait and landscape.
+
+    The dock's orientation button turns the picture a quarter turn and back:
+    0 <-> 90 and 180 <-> 270, so a panel mounted upside down (180) keeps that
+    flip when it is turned to landscape.
+    """
+    return {0: 90, 90: 0, 180: 270, 270: 180}[normalize_rotation(rotation)]
+
+
+def is_portrait(output: OutputInfo, rotation: int) -> bool:
+    """Return whether ``output`` shows a portrait picture at ``rotation``."""
+    quarter_turn = normalize_rotation(rotation) in (90, 270)
+    return output.native_portrait != quarter_turn
+
+
+def touch_calibration_matrix(rotation: int) -> tuple[float, ...] | None:
+    """Return the touchscreen calibration for ``rotation``, or None at 0."""
+    return _TOUCH_CALIBRATION.get(normalize_rotation(rotation))
+
+
 def is_auto_output(configured: str | None) -> bool:
     """Return whether a configured output name asks for automatic selection."""
     return str(configured or "").strip().lower() in ("", AUTO_OUTPUT)

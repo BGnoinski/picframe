@@ -44,6 +44,7 @@ class Command(Enum):
     SET_BRIGHTNESS = auto()
     REQUEST_STATE = auto()
     RESTART_PLAYLIST = auto()
+    ROTATE_DISPLAY = auto()
 
 
 class State(Enum):
@@ -191,6 +192,8 @@ class RendererConfig:
     display_y: int = 0
     display_w: int | None = None
     display_h: int | None = None
+    #: Output rotation in degrees (0/90/180/270); drives the touch calibration.
+    display_rotation: int = 0
     fps: int = 20
     background: tuple[float, float, float, float] = (0.0, 0.0, 0.0, 1.0)
     use_glx: bool = False
