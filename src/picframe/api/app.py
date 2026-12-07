@@ -78,6 +78,8 @@ from picframe.api.models import (
     StatusResponse,
     SystemErrorWebSocketMessage,
     SystemServiceStatusResponse,
+    UpdateStartResponse,
+    UpdateStatusResponse,
     WebSocketCommandMessage,
     WifiConnectRequest,
     WifiNetworksResponse,
@@ -120,6 +122,15 @@ from picframe.core.utils.thumbnails import (
     ThumbnailCache,
     ThumbnailError,
 )
+from picframe.self_update import (
+    DEFAULT_BRANCH,
+    DEFAULT_REPO_URL,
+    SelfUpdateService,
+    UpdateAlreadyRunning,
+    UpdateError,
+    installed_version,
+)
+from picframe.self_update import LOG_FILE as UPDATE_LOG_FILE
 
 logger = logging.getLogger(__name__)
 
@@ -230,6 +241,7 @@ AUTH_PROTECTED_EXACT_PATHS = {
     "/api/system/restart-service",
     "/api/system/service-status",
     "/api/system/shutdown",
+    "/api/system/update",
     # The dock-layout write carries placement prefs + write access and is only
     # relevant in Settings, so it stays Settings-protected (#758). The public
     # overlay plugin *list* (`/api/overlay/plugins`) remains open.
@@ -302,6 +314,10 @@ def _scoped_config_service(config_repository: Any) -> Any:
 
 def _requires_basic_auth(path: str, method: str, scope: str) -> bool:
     if method.upper() == "OPTIONS":
+        return False
+    # Liveness stays reachable so the self-updater can confirm a restart even
+    # when the whole site is password protected.
+    if path == "/health":
         return False
     if scope == "none":
         return False
@@ -1368,8 +1384,9 @@ def create_app(
         description="Return a minimal liveness response for the web control plane.",
     )
     async def health_check() -> dict[str, str]:
-        """Basic health check endpoint."""
-        return {"status": "ok"}
+        """Basic health check endpoint, with the running build for the updater."""
+        version, commit = installed_version()
+        return {"status": "ok", "version": version, "commit": commit}
 
     @app.get(
         "/api/auth/config",
@@ -2830,6 +2847,74 @@ def create_app(
             media_type="image/jpeg",
             headers={"Cache-Control": "public, max-age=3600"},
         )
+
+    # ------------------------------------------------------------------
+    # Self-update from GitHub (Settings > Updates)
+    # ------------------------------------------------------------------
+    update_state_dir = resource_paths.base_dir / "update"
+    update_branch = DEFAULT_BRANCH
+    update_repo = DEFAULT_REPO_URL
+    if config_repository is not None:
+        update_branch = str(config_repository.get_app_config("update.branch", update_branch))
+        update_repo = str(config_repository.get_app_config("update.repo_url", update_repo))
+    self_update = SelfUpdateService(
+        state_dir=update_state_dir,
+        html_dir=Path(html_dir).expanduser(),
+        repo_url=update_repo,
+        branch=update_branch,
+    )
+
+    def update_log_tail(max_chars: int = 6000) -> str:
+        try:
+            text = (update_state_dir / UPDATE_LOG_FILE).read_text(
+                encoding="utf-8", errors="replace"
+            )
+        except OSError:
+            return ""
+        return text[-max_chars:]
+
+    @app.get(
+        "/api/system/update",
+        response_model=UpdateStatusResponse,
+        tags=["System"],
+        summary="Check for a picframe update",
+        description=(
+            "Report the installed build, the latest commit on the update branch "
+            "(looked up with git ls-remote), and the progress of the last update."
+        ),
+    )
+    def api_update_status(
+        check_remote: bool = Query(
+            True, description="Look up the latest commit on GitHub (false while polling)."
+        ),
+    ) -> dict[str, Any]:
+        status = self_update.check(check_remote=check_remote)
+        status["log_tail"] = update_log_tail()
+        return status
+
+    @app.post(
+        "/api/system/update",
+        response_model=UpdateStartResponse,
+        status_code=202,
+        tags=["System"],
+        summary="Install the latest picframe from the update branch",
+        description=(
+            "Starts a background job that installs the latest commit of the update "
+            "branch, restarts picframe and rolls back if it does not come back. "
+            "Poll GET /api/system/update for progress."
+        ),
+        responses={409: {"model": APIErrorResponse}, 503: {"model": APIErrorResponse}},
+    )
+    def api_update_start(request: Request) -> dict[str, str]:
+        server = request.scope.get("server")
+        port = int(server[1]) if server and server[1] else 9000
+        try:
+            self_update.start(port=port)
+        except UpdateAlreadyRunning as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except UpdateError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return {"status": "started"}
 
     # ------------------------------------------------------------------
     # Media page: browse, view and delete what is on the frame

@@ -594,6 +594,40 @@
       "scanFailed": "Could not scan for Wi-Fi networks.",
       "connectFailed": "Could not connect to the network.",
       "connectionLost": "The frame stopped answering. If this browser was on the network being changed, the switch may have worked: join the new network and open the frame's address again."
+    },
+    "updates": {
+      "tab": "Updates",
+      "title": "Software updates",
+      "description": "Install the latest version of the frame software from GitHub. The frame restarts once and undoes the update by itself if anything goes wrong.",
+      "installed": "Installed version",
+      "latest": "Latest on {branch}",
+      "checkFailed": "Could not check",
+      "available": "An update is available.",
+      "upToDate": "The frame is up to date.",
+      "updateNow": "Update now",
+      "checkAgain": "Check again",
+      "cancel": "Cancel",
+      "confirmTitle": "Update the frame now?",
+      "confirmBody": "The frame downloads the update, restarts, and checks that it works. This takes a few minutes. Please keep it plugged in until it finishes.",
+      "runningHint": "This takes a few minutes. Please keep the frame plugged in; this page updates by itself.",
+      "reload": "Reload page",
+      "showLog": "Show update log",
+      "loadFailed": "Could not read the update status.",
+      "startFailed": "Could not start the update.",
+      "unsupported": "This frame cannot update itself: {reason}",
+      "states": {
+        "starting": "Starting the update",
+        "checking": "Checking for the latest version",
+        "backing_up": "Saving the current version",
+        "installing": "Downloading and installing",
+        "restarting": "Restarting the frame",
+        "verifying": "Waiting for the frame to come back",
+        "rolling_back": "Something went wrong, restoring the previous version",
+        "done": "Updated",
+        "up_to_date": "Already up to date",
+        "rolled_back": "Update undone",
+        "failed": "Update failed"
+      }
     }
   },
   "config": {

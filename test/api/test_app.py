@@ -140,7 +140,52 @@ class FakeImageProcessingService:
 def test_health_check(client: ASGITestClient) -> None:
     response = client.get("/health")
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    body = response.json()
+    assert body["status"] == "ok"
+    assert set(body) == {"status", "version", "commit"}
+
+
+def test_health_stays_public_when_whole_site_is_protected(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path, auth_scope="site")
+
+    assert library.client.get("/api/library/items").status_code == 401
+    assert library.client.get("/health").status_code == 200
+
+
+def test_update_status_without_remote_check(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+
+    response = library.client.get("/api/system/update?check_remote=false")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["branch"] == "frame/stable"
+    assert body["latest_commit"] is None
+    assert body["job"]["state"] is None
+    # A development checkout is not a regular install, so it cannot update itself.
+    assert body["supported"] is False
+    assert body["unsupported_reason"]
+
+
+def test_update_start_refuses_on_unsupported_install(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+
+    response = library.client.post("/api/system/update")
+
+    assert response.status_code == 503
+
+
+def test_update_routes_require_settings_password(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path, auth_scope="settings")
+
+    assert library.client.get("/api/system/update?check_remote=false").status_code == 401
+    assert library.client.post("/api/system/update").status_code == 401
+    assert (
+        library.client.get(
+            "/api/system/update?check_remote=false", headers=basic_auth()
+        ).status_code
+        == 200
+    )
 
 
 def test_openapi_documents_rest_response_models(client: ASGITestClient) -> None:
@@ -521,13 +566,16 @@ def test_basic_auth_scope_matrix_for_http_routes(tmp_path: Path) -> None:
     )
     assert response.status_code == 200
 
+    # /health stays open under every scope so the self-updater can confirm a
+    # restart; everything else is protected under the site scope.
     site_protected = [
         *settings_protected,
-        *settings_public,
+        *(route for route in settings_public if route[1] != "/health"),
         ("GET", "/docs", {}),
     ]
     for method, url, kwargs in site_protected:
         assert client.request(method, url, **kwargs).status_code == 401, url
+    assert client.get("/health").status_code == 200
 
     assert client.options("/api/config").status_code != 401
 

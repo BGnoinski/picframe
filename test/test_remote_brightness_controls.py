@@ -64,7 +64,9 @@ def test_remote_current_media_tags_are_touch_accessible() -> None:
     assert 'id="remote-current-media-tags"' in remote_view
     assert "group-hover:grid-rows-[1fr]" in remote_view
     assert "grid-rows-[1fr] opacity-100" in remote_view
-    assert '@click.stop="setTagFilter(tag, $event)"' in remote_view
+    # Tags are plain labels now that the Media Selection card is gone.
+    assert 'v-for="tag in currentMediaTags"' in remote_view
+    assert "setTagFilter" not in remote_view
     assert '"showTags": "Show tags"' in en_locale
     assert '"hideTags": "Hide tags"' in en_locale
     assert '"showTags": "Tags anzeigen"' in de_locale

@@ -594,6 +594,40 @@
       "scanFailed": "WLAN-Suche fehlgeschlagen.",
       "connectFailed": "Verbindung mit dem Netzwerk fehlgeschlagen.",
       "connectionLost": "Der Bilderrahmen antwortet nicht mehr. Wenn dieser Browser im gewechselten Netzwerk war, hat der Wechsel womöglich funktioniert: Verbinden Sie sich mit dem neuen Netzwerk und öffnen Sie die Adresse des Bilderrahmens erneut."
+    },
+    "updates": {
+      "tab": "Updates",
+      "title": "Software-Updates",
+      "description": "Installiert die neueste Version der Bilderrahmen-Software von GitHub. Der Bilderrahmen startet einmal neu und macht das Update selbst rueckgaengig, falls etwas schiefgeht.",
+      "installed": "Installierte Version",
+      "latest": "Neueste auf {branch}",
+      "checkFailed": "Pruefung fehlgeschlagen",
+      "available": "Ein Update ist verfuegbar.",
+      "upToDate": "Der Bilderrahmen ist aktuell.",
+      "updateNow": "Jetzt aktualisieren",
+      "checkAgain": "Erneut pruefen",
+      "cancel": "Abbrechen",
+      "confirmTitle": "Bilderrahmen jetzt aktualisieren?",
+      "confirmBody": "Der Bilderrahmen laedt das Update, startet neu und prueft, ob alles funktioniert. Das dauert einige Minuten. Bitte bis zum Ende nicht vom Strom trennen.",
+      "runningHint": "Das dauert einige Minuten. Bitte den Bilderrahmen nicht vom Strom trennen; diese Seite aktualisiert sich selbst.",
+      "reload": "Seite neu laden",
+      "showLog": "Update-Protokoll anzeigen",
+      "loadFailed": "Der Update-Status konnte nicht gelesen werden.",
+      "startFailed": "Das Update konnte nicht gestartet werden.",
+      "unsupported": "Dieser Bilderrahmen kann sich nicht selbst aktualisieren: {reason}",
+      "states": {
+        "starting": "Update wird gestartet",
+        "checking": "Suche nach der neuesten Version",
+        "backing_up": "Aktuelle Version wird gesichert",
+        "installing": "Wird heruntergeladen und installiert",
+        "restarting": "Bilderrahmen wird neu gestartet",
+        "verifying": "Warten, bis der Bilderrahmen wieder laeuft",
+        "rolling_back": "Etwas ist schiefgegangen, vorherige Version wird wiederhergestellt",
+        "done": "Aktualisiert",
+        "up_to_date": "Bereits aktuell",
+        "rolled_back": "Update rueckgaengig gemacht",
+        "failed": "Update fehlgeschlagen"
+      }
     }
   },
   "config": {

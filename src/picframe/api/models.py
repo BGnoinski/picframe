@@ -19,6 +19,50 @@ class HealthResponse(BaseModel):
     """Liveness response for the web control plane."""
 
     status: str = Field(description="Current health state.", examples=["ok"])
+    version: str | None = Field(default=None, description="Installed picframe version.")
+    commit: str | None = Field(
+        default=None, description="Git commit the running picframe was built from."
+    )
+
+
+class UpdateJobDTO(BaseModel):
+    """Progress or outcome of the last update job."""
+
+    state: str | None = Field(
+        default=None,
+        description=(
+            "starting, checking, backing_up, installing, restarting, verifying, "
+            "rolling_back, done, up_to_date, rolled_back or failed; null if none has run."
+        ),
+    )
+    message: str = ""
+    branch: str | None = None
+    from_commit: str | None = None
+    to_commit: str | None = None
+    started_at: float | None = None
+    finished_at: float | None = None
+    updated_at: float | None = None
+
+
+class UpdateStatusResponse(BaseModel):
+    """Installed version, the latest on the update branch, and the last job."""
+
+    current_version: str
+    current_commit: str
+    branch: str
+    latest_commit: str | None = None
+    update_available: bool = False
+    check_error: str | None = None
+    supported: bool = False
+    unsupported_reason: str | None = None
+    job: UpdateJobDTO = Field(default_factory=UpdateJobDTO)
+    log_tail: str = Field(default="", description="The end of the last update's log.")
+
+
+class UpdateStartResponse(BaseModel):
+    """An update job was started."""
+
+    status: str = Field(examples=["started"])
 
 
 class StatusResponse(BaseModel):

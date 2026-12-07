@@ -26,6 +26,7 @@ import SortRulesEditor from '../components/settings/SortRulesEditor.vue'
 import ToggleSwitch from '../components/settings/ToggleSwitch.vue'
 import TokenListEditor from '../components/settings/TokenListEditor.vue'
 import WifiSettingsSection from '../components/settings/WifiSettingsSection.vue'
+import UpdateSettingsSection from '../components/settings/UpdateSettingsSection.vue'
 import ActionBar from '../components/ui/ActionBar.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -89,7 +90,8 @@ const tabs = [
   { id: 'mqtt', labelKey: 'config.mqtt._title' },
   { id: 'http', labelKey: 'config.http._title' },
   { id: 'hardware_inputs', labelKey: 'config.hardware_inputs._title' },
-  { id: 'touch_overlay', labelKey: 'settings.touchOverlay.tab' }
+  { id: 'touch_overlay', labelKey: 'settings.touchOverlay.tab' },
+  { id: 'updates', labelKey: 'settings.updates.tab' }
 ]
 
 const matStyleOptions = [
@@ -784,6 +786,7 @@ function setBackgroundColor(event: Event) {
               configError &&
               activeTab !== 'danger' &&
               activeTab !== 'touch_overlay' &&
+              activeTab !== 'updates' &&
               !localConfig[activeTab]
             "
             class="p-6 sm:p-8"
@@ -1871,6 +1874,10 @@ function setBackgroundColor(event: Event) {
 
           <section v-else-if="activeTab === 'touch_overlay'" class="space-y-8 p-6 sm:p-8">
             <TouchOverlaySettingsSection v-model="localConfig.overlay" />
+          </section>
+
+          <section v-else-if="activeTab === 'updates'" class="space-y-8 p-6 sm:p-8">
+            <UpdateSettingsSection />
           </section>
 
           <section v-else-if="activeTab === 'danger'" class="space-y-6 p-6 sm:p-8">

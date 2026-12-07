@@ -581,6 +581,48 @@ for its transitions.
 The Media page and its API (`/api/library/...`) are protected by the Settings
 password, like the Settings and Logs pages, because they can delete files.
 
+### Software Updates
+
+**Settings > Updates** shows the installed build and the newest commit on the
+update branch, and has an **Update now** button. Nothing updates on its own:
+the frame only installs when someone presses the button.
+
+The update branch is `frame/stable` of `https://github.com/BGnoinski/picframe`
+(override with the `update.branch` and `update.repo_url` config keys). Work
+lands on `frame/main` first; publish it to frames by moving `frame/stable`
+forward:
+
+```bash
+git push origin frame/main:frame/stable
+```
+
+Pressing **Update now** starts a background job in its own systemd unit
+(`picframe-update.service`, via `sudo -n systemd-run`), so it survives the
+restart of `picframe.service`. The job:
+
+1. looks up the commit `frame/stable` points at (`git ls-remote`) and stops if
+   it is already installed;
+2. saves the installed package, its `dist-info` and `~/.picframe/html` to
+   `~/.picframe/update/backup`;
+3. installs that commit with pip (the picframe package only; a new dependency is
+   installed only if `pip check` reports one missing);
+4. replaces `~/.picframe/html` with the web UI from the new package;
+5. restarts picframe and waits up to three minutes for `/health` to report the
+   new commit;
+6. if any of 3-5 fails, puts the backup back and restarts picframe again.
+
+The Settings page shows each step and the outcome, with the job's log
+(`~/.picframe/update/update.log`). Progress is in
+`~/.picframe/update/status.json`. The page needs to be reloaded after an update
+to pick up the new web UI; it offers a button for that.
+
+Requirements: picframe installed as a normal package in a virtualenv (not an
+editable development checkout), `git`, and passwordless sudo for the picframe
+user to run `systemd-run` and `systemctl restart picframe.service`. The Updates
+API (`/api/system/update`) is protected by the Settings password. `/health` is
+public under every Basic Auth scope (it reports the running version and
+commit) so the update job can check the restart.
+
 ### Photos, Videos or Both
 
 `model.media_types` chooses which kinds of media the slideshow shows: `all`
