@@ -129,6 +129,37 @@
       };
       var fileText = ""; // live /dev/shm/clock.txt content pushed via picframe:data
       var timer = null;
+      /* Local UTC offset in minutes, pushed by the overlay worker as
+         picframe:data key "utc_offset_minutes". The worker reads the host's
+         system time zone, which apt keeps current; WebKit's ICU carries its own
+         copy of the zone rules and can lag behind a rule change (e.g. a region
+         dropping daylight saving time), which would put the clock an hour out.
+         Null until the first push: the browser's local time is used until then. */
+      var utcOffsetMinutes = null;
+      var DATE_OPTIONS = { weekday: "long", year: "numeric", month: "long", day: "numeric" };
+      /* Wall-clock fields for "now". With a worker offset the time is
+         Date.now() shifted by the offset and read back in UTC, so the browser's
+         own zone rules never apply. */
+      function wallClock() {
+        var shifted = typeof utcOffsetMinutes === "number" && isFinite(utcOffsetMinutes);
+        var d = shifted ? new Date(Date.now() + utcOffsetMinutes * 60000) : new Date();
+        var dateOptions = DATE_OPTIONS;
+        if (shifted) {
+          dateOptions = {};
+          Object.keys(DATE_OPTIONS).forEach(function (k) { dateOptions[k] = DATE_OPTIONS[k]; });
+          dateOptions.timeZone = "UTC";
+        }
+        return {
+          year: shifted ? d.getUTCFullYear() : d.getFullYear(),
+          month: shifted ? d.getUTCMonth() : d.getMonth(),
+          date: shifted ? d.getUTCDate() : d.getDate(),
+          day: shifted ? d.getUTCDay() : d.getDay(),
+          hours: shifted ? d.getUTCHours() : d.getHours(),
+          minutes: shifted ? d.getUTCMinutes() : d.getMinutes(),
+          seconds: shifted ? d.getUTCSeconds() : d.getSeconds(),
+          dateText: d.toLocaleDateString(undefined, dateOptions)
+        };
+      }
       function applyConfig(config) {
         if (!config) return;
         Object.keys(cfg).forEach(function (k) { if (config[k] !== undefined) cfg[k] = config[k]; });
@@ -150,25 +181,25 @@
         var names = ["Sunday","Monday","Tuesday","Wednesday","Thursday","Friday","Saturday"];
         var months = ["January","February","March","April","May","June","July",
           "August","September","October","November","December"];
-        var h12 = (now.getHours() % 12) || 12;
+        var h12 = (now.hours % 12) || 12;
         var repl = function (token) {
           switch (token) {
-            case "Y": return String(now.getFullYear());
-            case "y": return pad(now.getFullYear() % 100);
-            case "m": return pad(now.getMonth() + 1);
-            case "d": return pad(now.getDate());
-            case "e": return String(now.getDate());
-            case "H": return pad(now.getHours());
+            case "Y": return String(now.year);
+            case "y": return pad(now.year % 100);
+            case "m": return pad(now.month + 1);
+            case "d": return pad(now.date);
+            case "e": return String(now.date);
+            case "H": return pad(now.hours);
             case "I": return pad(h12);
-            case "M": return pad(now.getMinutes());
-            case "S": return pad(now.getSeconds());
-            case "p": return now.getHours() >= 12 ? "PM" : "AM";
-            case "A": return names[now.getDay()];
-            case "a": return names[now.getDay()].slice(0, 3);
-            case "B": return months[now.getMonth()];
-            case "b": return months[now.getMonth()].slice(0, 3);
+            case "M": return pad(now.minutes);
+            case "S": return pad(now.seconds);
+            case "p": return now.hours >= 12 ? "PM" : "AM";
+            case "A": return names[now.day];
+            case "a": return names[now.day].slice(0, 3);
+            case "B": return months[now.month];
+            case "b": return months[now.month].slice(0, 3);
             case "j": return pad(dayOfYear(now));
-            case "w": return String(now.getDay());
+            case "w": return String(now.day);
             case "%": return "%";
             default: return null;
           }
@@ -187,11 +218,11 @@
         return out;
       }
       function dayOfYear(now) {
-        var start = new Date(now.getFullYear(), 0, 0);
-        return Math.floor((now - start) / 86400000);
+        // UTC arithmetic on the wall-clock fields, so DST never skews the count.
+        return Math.round((Date.UTC(now.year, now.month, now.date) - Date.UTC(now.year, 0, 0)) / 86400000);
       }
       function render() {
-        var now = new Date();
+        var now = wallClock();
         var digital = document.getElementById("digital");
         var analog = document.getElementById("analog");
         if (isAnalog()) {
@@ -209,9 +240,9 @@
         if (cfg.custom_format) {
           timeEl.textContent = strftime(cfg.custom_format, now);
         } else {
-          var h = now.getHours();
-          var m = pad(now.getMinutes());
-          var s = pad(now.getSeconds());
+          var h = now.hours;
+          var m = pad(now.minutes);
+          var s = pad(now.seconds);
           var suffix = "";
           if (use12h()) { suffix = h >= 12 ? " PM" : " AM"; h = h % 12 || 12; }
           var time = h + ":" + m;
@@ -222,11 +253,11 @@
         var dateEl = document.getElementById("date");
         if (cfg.show_date) {
           dateEl.classList.remove("pf-clock--hidden");
-          dateEl.textContent = now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+          dateEl.textContent = now.dateText;
         } else { dateEl.classList.add("pf-clock--hidden"); }
       }
       function drawAnalog(now) {
-        var h = now.getHours() % 12, m = now.getMinutes(), s = now.getSeconds();
+        var h = now.hours % 12, m = now.minutes, s = now.seconds;
         document.getElementById("hand-hour").setAttribute("transform", "rotate(" + ((h + m / 60) * 30) + ")");
         document.getElementById("hand-minute").setAttribute("transform", "rotate(" + ((m + s / 60) * 6) + ")");
         var secHand = document.getElementById("hand-second");
@@ -235,7 +266,7 @@
         var dateEl = document.getElementById("analog-date");
         if (cfg.show_date) {
           dateEl.classList.remove("pf-clock--hidden");
-          dateEl.textContent = now.toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
+          dateEl.textContent = now.dateText;
         } else { dateEl.classList.add("pf-clock--hidden"); }
       }
       function buildTicks() {
@@ -280,6 +311,13 @@
         if (data.type === "picframe:data" && data.key === "extra_text") {
           fileText = data.value || "";
           updateExtra();
+        }
+        if (data.type === "picframe:data" && data.key === "utc_offset_minutes") {
+          var minutes = Number(data.value);
+          if (data.value !== null && data.value !== "" && isFinite(minutes) && minutes !== utcOffsetMinutes) {
+            utcOffsetMinutes = minutes;
+            render();
+          }
         }
         if (data.anchor) document.body.dataset.anchor = data.anchor;
         // Per-edge content offset (px): each anchor picks up the relevant edges

@@ -25,6 +25,7 @@ import os
 import sys
 import time
 import urllib.parse
+from datetime import datetime
 from multiprocessing.connection import Connection, Listener
 from pathlib import Path
 from typing import Any
@@ -160,6 +161,32 @@ CLOCK_EXTRA_TXT_PATH = "/dev/shm/clock.txt"
 # Poll cadence (ms) for the clock extra-text file source.
 CLOCK_EXTRA_POLL_MS = 1000
 
+# Local UTC offset for the clock plugin. WebKit's ICU carries its own copy of the
+# time zone rules, which can lag behind the host's tzdata after a rule change
+# (America/Edmonton moving to permanent UTC-6 in Nov 2026 left the overlay clock
+# an hour behind). The worker reads the offset from the system zone instead and
+# pushes it to the clock plugin, which renders from ``Date.now() + offset``. The
+# push repeats on this cadence so DST transitions and a changed system time zone
+# reach the clock within one interval.
+CLOCK_PLUGIN_ID = "clock"
+CLOCK_UTC_OFFSET_KEY = "utc_offset_minutes"
+CLOCK_UTC_OFFSET_REFRESH_MS = 30_000
+
+
+def local_utc_offset_minutes(now: datetime | None = None) -> int:
+    """Return the host's current UTC offset in whole minutes (e.g. ``-360``).
+
+    ``time.tzset()`` re-reads ``/etc/localtime`` (and ``TZ``) first, so a time
+    zone changed while the worker runs (``timedatectl set-timezone``) is picked
+    up without a restart. ``now`` is for tests; it must be naive local time.
+    """
+    if hasattr(time, "tzset"):
+        time.tzset()
+    offset = (now if now is not None else datetime.now()).astimezone().utcoffset()
+    if offset is None:
+        return 0
+    return round(offset.total_seconds() / 60)
+
 
 def _coerce_idle_seconds(value: Any) -> float:
     """Coerce a config ``idle_hide_seconds`` value to a positive float.
@@ -210,6 +237,11 @@ class OverlayWorker:
         # ``extra_source: file``; stopped on any other mode / shutdown.
         self._clock_file_poll_id: int | None = None
         self._clock_file_text: str | None = None
+        # Clock UTC offset push: a GLib timeout that re-sends the host offset to
+        # the clock plugin (see ``CLOCK_UTC_OFFSET_REFRESH_MS``). ``_clock_offset``
+        # is the last value sent, kept only to log changes.
+        self._clock_offset_timer_id: int | None = None
+        self._clock_offset: int | None = None
 
     # --- IPC plumbing (GTK-free, unit-tested) ---
 
@@ -328,6 +360,49 @@ class OverlayWorker:
                 return fh.read().strip()
         except OSError:
             return ""
+
+    def _clock_offset_tick(self) -> bool:
+        """Push the host UTC offset to the clock plugin.
+
+        Pushed every time, not only on change: a push made before the shell's
+        bridge is ready is silently dropped, and the shell caches the value for
+        a clock panel that mounts later, so repeating it is the cheap way to make
+        sure the clock always has it. Returns ``True`` so the GLib timeout
+        repeats.
+        """
+        try:
+            minutes = local_utc_offset_minutes()
+        except (OSError, OverflowError, ValueError) as exc:
+            logger.warning("Could not read the local UTC offset for the clock: %s", exc)
+            return True
+        if minutes != self._clock_offset:
+            logger.info("Clock UTC offset is now %+d minutes.", minutes)
+            self._clock_offset = minutes
+        self._push_plugin_data_to_shell(CLOCK_PLUGIN_ID, CLOCK_UTC_OFFSET_KEY, minutes)
+        return True
+
+    def _install_clock_offset_timer(self) -> None:
+        """Start the periodic clock UTC offset push.
+
+        No-op without WebKitGTK, a surface, or a GLib loop (headless/test mode).
+        The first push happens when the shell finishes loading
+        (:meth:`_on_load_changed`), since pushes before then are dropped.
+        """
+        if not WEBKIT_AVAILABLE or self._loop is None or self._web_view is None:
+            return
+        if self._clock_offset_timer_id is None:
+            self._clock_offset_timer_id = GLib.timeout_add(
+                CLOCK_UTC_OFFSET_REFRESH_MS, self._clock_offset_tick
+            )
+
+    def _stop_clock_offset_timer(self) -> None:
+        """Cancel the clock UTC offset push if it is running."""
+        if self._clock_offset_timer_id is not None and WEBKIT_AVAILABLE:
+            try:
+                GLib.source_remove(self._clock_offset_timer_id)
+            except Exception as exc:  # noqa: BLE001 - best-effort cleanup
+                logger.error("Failed to remove clock offset timer: %s", exc)
+        self._clock_offset_timer_id = None
 
     def _push_plugin_data_to_shell(self, plugin_id: str, key: str, value: Any) -> None:
         """Push a per-plugin data update to the shell (no-op in headless mode).
@@ -744,6 +819,9 @@ class OverlayWorker:
         # GLib loop exists (production); skipped in headless/unit-test mode where
         # ``_loop`` is None (#739).
         self._install_cursor_controller()
+        # Keep the clock on the host's UTC offset rather than WebKit's own zone
+        # rules (see ``CLOCK_UTC_OFFSET_REFRESH_MS``).
+        self._install_clock_offset_timer()
 
     def _setup_layer_shell(self, window: Any) -> None:
         """Configure ``window`` as a fullscreen overlay layer surface.
@@ -1090,6 +1168,9 @@ class OverlayWorker:
             # the default arrow over the WebView (#739).
             self._hide_gtk_cursor()
             self._schedule_probe()
+            # A (re)loaded shell starts with no cached offset: send it now
+            # rather than waiting up to one refresh interval.
+            self._clock_offset_tick()
 
     def _on_load_failed(self, _web_view: Any, load_event: Any, error: Any) -> None:
         """Log a failed overlay load (e.g. a missing ``file://`` resource)."""
@@ -1211,6 +1292,7 @@ class OverlayWorker:
             self._cursor_tick_id = None
         # Stop the clock extra-text file poller (#761).
         self._stop_clock_file_poller()
+        self._stop_clock_offset_timer()
         if self._loop is not None:
             self._loop.quit()
 
