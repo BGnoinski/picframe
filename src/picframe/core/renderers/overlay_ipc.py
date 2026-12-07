@@ -36,6 +36,17 @@ INPUT_ACTION_STOP = "stop"
 # Dock orientation button: switch between portrait and landscape. Confirmed in
 # the shell first, because applying it restarts Picframe.
 INPUT_ACTION_ROTATE_DISPLAY = "rotate_display"
+# Dock media button: choose whether the slideshow shows photos and videos,
+# photos only or videos only. Each action names one fixed
+# ``model.media_types`` value; the renderer stores it through FrameSettings.
+INPUT_ACTION_SHOW_ALL = "show_all"
+INPUT_ACTION_SHOW_IMAGES = "show_images"
+INPUT_ACTION_SHOW_VIDEOS = "show_videos"
+MEDIA_TYPE_ACTIONS: dict[str, str] = {
+    INPUT_ACTION_SHOW_ALL: "all",
+    INPUT_ACTION_SHOW_IMAGES: "images",
+    INPUT_ACTION_SHOW_VIDEOS: "videos",
+}
 
 # Network requests the built-in Wi-Fi plugin may send through the shell bridge.
 # Only the plugin with this id is allowed to use the channel; requests from any

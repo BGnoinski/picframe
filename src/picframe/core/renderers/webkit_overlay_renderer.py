@@ -68,6 +68,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
+    MEDIA_TYPE_ACTIONS,
     NETWORK_REQUEST_CONNECT,
     NETWORK_REQUEST_SCAN,
     SETTINGS_REQUEST_CLEAR_PASSWORD,
@@ -92,7 +93,11 @@ from picframe.core.renderers.overlay_ipc import (
     VisiblePluginsChangedEvent,
     parse_overlay_ipc_message,
 )
-from picframe.core.services.frame_settings import FrameSettings, FrameSettingsError
+from picframe.core.services.frame_settings import (
+    SETTING_MEDIA_TYPES,
+    FrameSettings,
+    FrameSettingsError,
+)
 from picframe.core.utils.qr_code import qr_matrix
 from picframe.infrastructure.os import egl_probe
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
@@ -367,6 +372,10 @@ class WebKitOverlayRenderer(IOverlayController):
         # Describes the dock's orientation button (shown when the output can be
         # rotated); see ``DisplayRotationService.dock_state``.
         self._display_rotation_state = display_rotation_state
+        # The ``model.media_types`` value last sent to the shell, so a model
+        # config change re-sends the config only when the dock's media button
+        # has something new to show.
+        self._last_media_types: str | None = None
 
         self._socket_path = f"/tmp/picframe_overlay_{os.getpid()}.sock"
         self._worker_process: subprocess.Popen[str] | None = None
@@ -450,7 +459,23 @@ class WebKitOverlayRenderer(IOverlayController):
         config["time_fade"] = self._time_fade
         if self._display_rotation_state is not None:
             config["display_rotation"] = self._display_rotation_state()
+        media_types = self._current_media_types()
+        if media_types is not None:
+            # The dock's media button shows this choice; it is hidden when
+            # the key is missing.
+            config["media_types"] = media_types
+        self._last_media_types = media_types
         return config
+
+    def _current_media_types(self) -> str | None:
+        """Return the live ``model.media_types`` choice, or ``None`` without settings."""
+        if self._frame_settings is None:
+            return None
+        try:
+            return self._frame_settings.media_types()
+        except Exception as exc:
+            logger.warning("WebKitOverlayRenderer: could not read media_types: %s", exc)
+            return None
 
     def stop(self) -> None:
         """Stop the worker subprocess and unsubscribe from events."""
@@ -664,6 +689,10 @@ class WebKitOverlayRenderer(IOverlayController):
         if isinstance(event, ReadyEvent):
             logger.info("Overlay worker reported ready.")
         elif isinstance(event, InputEvent):
+            media_types = MEDIA_TYPE_ACTIONS.get(event.action)
+            if media_types is not None:
+                self._start_media_types_change(media_types)
+                return
             command = _command_for_input_action(event.action)
             if command is not None:
                 self._publisher.publish(CommandEvent(command=command))
@@ -796,6 +825,37 @@ class WebKitOverlayRenderer(IOverlayController):
             name="OverlaySettingsRequest",
             daemon=True,
         ).start()
+
+    def _start_media_types_change(self, media_types: str) -> None:
+        """Store a dock media button choice off the IPC listener thread."""
+        if self._frame_settings is None:
+            logger.warning(
+                "WebKitOverlayRenderer: dock asked to show %s, but settings are not available.",
+                media_types,
+            )
+            return
+        threading.Thread(
+            target=self._apply_media_types,
+            args=(media_types,),
+            name="OverlayMediaTypes",
+            daemon=True,
+        ).start()
+
+    def _apply_media_types(self, media_types: str) -> None:
+        """Store ``model.media_types`` the same way the Settings panel does.
+
+        FrameSettings writes the key and publishes ``SET_CONFIG``; the
+        resulting ``CONFIG_CHANGED`` rebuilds the playlist and comes back
+        through :meth:`_on_state_event` to confirm the dock's icon.
+        """
+        if self._frame_settings is None:
+            return
+        try:
+            self._frame_settings.set_value(SETTING_MEDIA_TYPES, media_types)
+        except Exception as exc:
+            logger.error(
+                "WebKitOverlayRenderer: could not show %s: %s", media_types, exc, exc_info=True
+            )
 
     def _handle_settings_request(self, event: SettingsRequestEvent) -> SettingsResultCommand:
         """Run a Settings plugin request against :class:`FrameSettings`.
@@ -949,13 +1009,30 @@ class WebKitOverlayRenderer(IOverlayController):
         PAUSED-only pin guard, falsely pin the dock) on every config change —
         e.g. a dock plugin toggle publishes ``CONFIG_CHANGED`` while playback
         is still ``PLAYING``.
+
+        A ``CONFIG_CHANGED`` for the ``model`` section may carry a new
+        ``model.media_types`` (from the web Settings page, the touchscreen
+        panel or the dock itself); the shell config is re-sent then so the
+        dock's media button shows the stored choice.
         """
+        if event.state == State.CONFIG_CHANGED:
+            self._refresh_media_types(event.payload)
+            return
         if event.state not in _PLAYBACK_STATES:
             return
         state_name = event.state.name
         self._last_playback_state = state_name
         if self._running:
             self._send_command(PlaybackStateChangedCommand(state=state_name))
+
+    def _refresh_media_types(self, payload: Any) -> None:
+        """Re-send the shell config when ``model.media_types`` changed."""
+        sections = payload.get("updated_sections", []) if isinstance(payload, dict) else []
+        if "model" not in sections or not self._running:
+            return
+        if self._current_media_types() == self._last_media_types:
+            return
+        self._send_command(SetConfigCommand(config=self._worker_config()))
 
     # --- Event subscriptions ---
 

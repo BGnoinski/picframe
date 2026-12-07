@@ -715,3 +715,33 @@ describe('OverlayShell - Wi-Fi panel takes touches and closes on an outside tap'
     )
   })
 })
+
+describe('OverlayShell - dock media button', () => {
+  function mediaButton(): HTMLButtonElement | null {
+    return document.querySelector<HTMLButtonElement>('[data-dock-role="media_types"]')
+  }
+
+  it('sends the picked choice to the worker as a plain dock action', () => {
+    const send = vi.fn()
+    window.picframe!.send = send
+    applyConfig({ enabled: true, enabled_plugins: [], media_types: 'all' })
+    send.mockClear()
+
+    mediaButton()!.click()
+    const items = document.querySelectorAll<HTMLButtonElement>('#pf-danger-dropdown .pf-danger-item')
+    items[1].click()
+
+    expect(send).toHaveBeenCalledWith({ action: 'show_images' })
+  })
+
+  it('follows the choice the worker pushes after a change elsewhere', () => {
+    applyConfig({ enabled: true, enabled_plugins: [], media_types: 'all' })
+    applyConfig({ enabled: true, enabled_plugins: [], media_types: 'videos' })
+    expect(mediaButton()!.getAttribute('aria-label')).toBe('Showing: Videos only')
+  })
+
+  it('is absent when the worker sends no media_types', () => {
+    applyConfig({ enabled: true, enabled_plugins: [] })
+    expect(mediaButton()).toBeNull()
+  })
+})

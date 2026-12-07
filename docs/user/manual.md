@@ -542,6 +542,23 @@ The current media preview and map can be enlarged from the Remote page. The
 fullscreen preview is frontend-only, supports portrait pairs, and does not
 change playback state.
 
+### Photos, Videos or Both
+
+`model.media_types` chooses which kinds of media the slideshow shows: `all`
+(photos and videos, the default), `images` (photos only) or `videos` (videos
+only). It can be changed in three places, which all store the same setting:
+the **Media Types** choice in the Playlist section of the web Settings page,
+**Show** in the touchscreen Settings panel, and the photos / videos button in
+the overlay dock.
+
+The filter is applied in the media database query, alongside the folder, date,
+location and tag filters, and the Remote page's selection count uses it too. A
+change applies without a restart: the playlist is rebuilt, and if the item on
+screen no longer matches, playback moves on to the next matching one. When
+nothing in the library matches, the frame shows the usual no-files image
+(`model.no_files_img`) and logs an INFO line naming the filter, until the
+choice is changed or matching media arrive.
+
 ### GPIO Hardware Inputs
 
 Raspberry Pi GPIO inputs are configured from the Settings UI under **GPIO Inputs**.
@@ -784,7 +801,8 @@ independent of Picframe.
 With the touch overlay enabled, the built-in **Settings** overlay plugin (the
 gear icon in the dock, on by default) changes a few settings from the frame
 itself: how often pictures change (`model.time_delay`, from a list of presets),
-picture fit (whole picture with blurred edges, fill and crop, or mat frame),
+whether to show photos, videos or both (`model.media_types`), picture fit
+(whole picture with blurred edges, fill and crop, or mat frame),
 the clock's 12- or 24-hour format, photo uploads (`model.ingest_enabled`), and
 the web password. Changes apply straight away, through the same path as the
 web Settings page.

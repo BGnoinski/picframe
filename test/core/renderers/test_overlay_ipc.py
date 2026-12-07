@@ -9,9 +9,13 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_REBOOT_HOST,
     INPUT_ACTION_RESTART_SERVICE,
     INPUT_ACTION_ROTATE_DISPLAY,
+    INPUT_ACTION_SHOW_ALL,
+    INPUT_ACTION_SHOW_IMAGES,
+    INPUT_ACTION_SHOW_VIDEOS,
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
+    MEDIA_TYPE_ACTIONS,
     InputEvent,
     MediaChangedCommand,
     NetworkRequestEvent,
@@ -114,6 +118,9 @@ def test_input_event_action_constants() -> None:
         INPUT_ACTION_SHUTDOWN_HOST,
         INPUT_ACTION_STOP,
         INPUT_ACTION_ROTATE_DISPLAY,
+        INPUT_ACTION_SHOW_ALL,
+        INPUT_ACTION_SHOW_IMAGES,
+        INPUT_ACTION_SHOW_VIDEOS,
     ):
         event = parse_overlay_ipc_message(InputEvent(action=action).to_json())
         assert isinstance(event, InputEvent)
@@ -244,3 +251,11 @@ def test_settings_result_command_round_trips() -> None:
 
 def test_rotate_display_action_name() -> None:
     assert INPUT_ACTION_ROTATE_DISPLAY == "rotate_display"
+
+
+def test_media_type_actions_name_fixed_media_types_values() -> None:
+    assert MEDIA_TYPE_ACTIONS == {
+        "show_all": "all",
+        "show_images": "images",
+        "show_videos": "videos",
+    }

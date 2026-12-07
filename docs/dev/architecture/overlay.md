@@ -174,6 +174,8 @@ types so a bad line from the worker never crashes the listener. Input actions
 map to playback `Command`s via `_command_for_input_action()`:
 `prev`→`PREV`, `next`→`NEXT`, `toggle`→`PLAY`, `stop`→`STOP` (#740).
 `rotate_display` maps to `Command.ROTATE_DISPLAY` (see "Display rotation"
+below). `show_all`, `show_images` and `show_videos` are not playback commands:
+the renderer stores them as `model.media_types` (see "Media type button"
 below).
 
 ## 5. Config & plugin storage
@@ -433,7 +435,7 @@ The overlay shell is a **second Vite multi-page build**
 | `bridge.ts` | `window.picframe.send`/`applyConfig` JS bridge to the worker |
 | `state-client.ts` | Best-effort `/ws/state` WebSocket + auto-reconnect |
 | `input.ts` | Keyboard routing from configurable `overlay.key_bindings` (prev/next/toggle); Tab/Enter/Space reserved for native focus/activation, Escape fixed to `onHide`; **any key wakes the dock** — bound keys follow a **two-step wake-then-navigate** model (first press on a hidden dock only wakes; the action fires on the next press once visible), reserved keys wake+passthrough, unbound keys wake only; device-class filtering via `enabled_input_types`; pointer wake; idle timer (#777, #780). **Mouse move/click, keyboard and Escape-wake wake the dock only; a touch tap also reveals the expanded panels** — auto-hide panels stay in their current state and appear solely via the dock-icon toggle or a `media_change` trigger (#766, #780) |
-| `dock.ts` | Plugin icons + active plugin iframe; `postToActivePlugin()`; plugin iframes carry `tabindex="-1"` (defense-in-depth) **and** a delegated Tab-wrap focus trap on `#pf-dock` (Tab on the last `.pf-dock-icon` wraps to the first, Shift+Tab on the first wraps to the last; middle buttons move natively) keeps focus inside the dock so Tab can't escape into an iframe or out of the overlay window; the trap is guarded by `dangerOpen` so Tab flows natively from the trigger into an open danger menu; `render()` snapshots + restores the focused dock button across its `replaceChildren` rebuild; the danger dropdown is a self-contained focus scope (open focuses the first item, Tab/Arrows trapped within, Escape closes + refocuses the trigger), mirroring the confirm modal (#777, #780) |
+| `dock.ts` | Plugin icons + active plugin iframe; `postToActivePlugin()`; plugin iframes carry `tabindex="-1"` (defense-in-depth) **and** a delegated Tab-wrap focus trap on `#pf-dock` (Tab on the last `.pf-dock-icon` wraps to the first, Shift+Tab on the first wraps to the last; middle buttons move natively) keeps focus inside the dock so Tab can't escape into an iframe or out of the overlay window; the trap is guarded by `menuOpen` so Tab flows natively from a trigger into an open dropdown (the System menu or the media menu, which share one dropdown implementation); `render()` snapshots + restores the focused dock button across its `replaceChildren` rebuild; the danger dropdown is a self-contained focus scope (open focuses the first item, Tab/Arrows trapped within, Escape closes + refocuses the trigger), mirroring the confirm modal (#777, #780) |
 | `shell.ts` | Orchestrator: DOM veil/content/dock, idle-hide fade, config apply, media forwarding; `onHide` toggles the dock via `pf-root--dock-idle` (Escape wake-when-hidden, dismiss-when-shown, dropdown-first) (#780) |
 | `main.ts`, `style.css` | Bootstrap + transparent styling |
 
@@ -542,6 +544,37 @@ The dock path:
 
 `available` is false (and `ROTATE_DISPLAY` is ignored) when the resolved output
 is not in the `wlr-randr` listing, for example on the mock HAL.
+
+### Media type button (photos / videos / both)
+
+`model.media_types` (`all`, `images`, `videos`) filters the playlist in SQL
+(`SqliteMediaRepository._build_media_where` adds `m.media_type = ?`; the
+selection count's total leaves it out). The dock button follows the same
+narrow path as the other dock actions; there is no generic config channel:
+
+1. `WebKitOverlayRenderer._worker_config()` adds
+   `media_types: FrameSettings.media_types()` to every `SetConfigCommand` when
+   the renderer has a `FrameSettings`; without one the key is left out and the
+   dock hides the button.
+2. `dock.ts` shows the current choice as an icon right after Next. A tap opens
+   a three-row `menuitemradio` menu (it reuses the System menu's dropdown,
+   focus trap and Escape handling). Picking a different row updates the icon at
+   once and sends `show_all` / `show_images` / `show_videos` through the
+   bridge; there is no confirm, as the change is harmless.
+3. The worker allowlists those three actions (`MEDIA_TYPE_ACTIONS` in
+   `overlay_ipc.py`) and forwards them as `InputEvent`s. The renderer maps each
+   to its fixed value and calls `FrameSettings.set_value("media_types", ...)`
+   on a short-lived thread, the same validation and `SET_CONFIG` path as the
+   Settings panel's **Show** choice.
+4. `ConfigService` publishes `StateEvent(CONFIG_CHANGED, {updated_sections:
+   [model]})`. `PlaybackEngine` rebuilds the playlist and, when the item on
+   screen no longer matches the new choice, queues `CommandEvent(NEXT)` (so a
+   playing video is stopped exactly as the Next button stops it; an empty
+   playlist falls back to the no-files image). The renderer's
+   `_on_state_event` handles the same `CONFIG_CHANGED` before its playback-state
+   filter: if `media_types` differs from the value last sent, it re-sends
+   `SetConfigCommand`, so the icon follows changes made on the web Settings
+   page or in the Settings panel, and confirms the dock's own optimistic one.
 
 ### Display power-cycle (output destroy/recreate)
 
@@ -762,6 +795,7 @@ a config key; the service maps it:
 | Setting | Values | Writes |
 |---|---|---|
 | `slide_seconds` | 10, 30, 60, 120, 300, 600, 1800 | `model.time_delay` |
+| `media_types` | `all`, `images`, `videos` | `model.media_types` |
 | `picture_fit` | `blur`, `crop`, `mat` | `viewer.fit`, `viewer.blur_edges`, `viewer.mat_images` (`mat` restores `0.01`) |
 | `clock_format` | `12h`, `24h` | `overlay.plugin_config.clock.clock_format` |
 | `uploads` | boolean | `model.ingest_enabled` |
@@ -772,7 +806,8 @@ repository first (the event bus is asynchronous, so the answer must not depend
 on it), then a `CommandEvent(SET_CONFIG, nested)` lets `ConfigService` publish
 `StateEvent(CONFIG_CHANGED)`, `RendererConfigUpdatedEvent` and
 `OverlayConfigChangedEvent`. So `time_delay` is picked up by
-`PlaybackEngine._refresh_model_timing`, the picture fit keys are in the
+`PlaybackEngine._refresh_model_timing`, `media_types` rebuilds the playlist
+(see "Media type button"), the picture fit keys are in the
 engine's live-refresh signature (the current picture is redrawn), the clock
 widget gets its new config, and the ingest worker and upload routes read
 `model.ingest_*` on every use.

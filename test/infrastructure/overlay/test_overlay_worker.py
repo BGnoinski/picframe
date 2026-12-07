@@ -17,6 +17,9 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_REBOOT_HOST,
     INPUT_ACTION_RESTART_SERVICE,
     INPUT_ACTION_ROTATE_DISPLAY,
+    INPUT_ACTION_SHOW_ALL,
+    INPUT_ACTION_SHOW_IMAGES,
+    INPUT_ACTION_SHOW_VIDEOS,
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
@@ -179,6 +182,9 @@ def test_handle_bridge_message_emits_input_actions(monkeypatch: pytest.MonkeyPat
         INPUT_ACTION_SHUTDOWN_HOST,
         INPUT_ACTION_STOP,
         INPUT_ACTION_ROTATE_DISPLAY,
+        INPUT_ACTION_SHOW_ALL,
+        INPUT_ACTION_SHOW_IMAGES,
+        INPUT_ACTION_SHOW_VIDEOS,
     )
     for action in actions:
         worker._handle_bridge_message({"action": action})

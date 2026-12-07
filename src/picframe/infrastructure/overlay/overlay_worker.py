@@ -41,6 +41,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
+    MEDIA_TYPE_ACTIONS,
     NETWORK_REQUESTS,
     SETTINGS_PLUGIN_ID,
     SETTINGS_REQUESTS,
@@ -474,6 +475,7 @@ class OverlayWorker:
             INPUT_ACTION_SHUTDOWN_HOST,
             INPUT_ACTION_STOP,
             INPUT_ACTION_ROTATE_DISPLAY,
+            *MEDIA_TYPE_ACTIONS,
         ):
             self.emit_input(action)
         elif action == "__set_visible_plugins":

@@ -80,6 +80,25 @@ The whole overlay area captures input and routes it as playback commands:
 Mouse, touch, and pen all go through the same Pointer Events path, so the
 overlay works identically once a touchscreen is connected.
 
+### Photos / videos button
+
+Right after the Next button, the dock shows what the slideshow is playing: a
+photo icon for *Photos only*, a film camera for *Videos only*, or a stack with
+a play mark for *Photos and videos*. Tap it to open a small menu with those
+three choices; the current one is highlighted. Picking another applies straight
+away, with no confirmation, because it is easy to undo: the playlist is rebuilt
+and, if what is on screen no longer fits the choice (a video while you picked
+*Photos only*, for example), the frame moves on to the next matching item.
+
+The choice is saved as `model.media_types` (`all`, `images` or `videos`), the
+same setting as **Show** in the Settings panel and on the web Settings page, so
+it is kept across restarts, and the button follows a change made in either of
+those places. If nothing in the library matches (no videos at all, say), the
+frame shows its usual "no pictures" screen until you pick another choice.
+
+The button is hidden when the frame was started without the settings service
+the Settings panel uses.
+
 ### Portrait / landscape button
 
 When Picframe finds the screen it drives (for example `DSI-2` on the Touch
@@ -106,8 +125,10 @@ For 180 or 270 degrees, use the Display Rotation setting in the web UI.
 
 When you use a **mouse**, resting the pointer on a dock icon for a moment shows
 a small label above it — "Previous", "Play / Pause", "Next", the plugin's
-display name (e.g. "Clock", "Weather"), "Switch to landscape" or "Switch to
-portrait" for the orientation button, or "System" for the power menu. This is a
+display name (e.g. "Clock", "Weather"), "Showing: Photos only" (or the
+current choice) for the photos / videos button, "Switch to landscape" or
+"Switch to portrait" for the orientation button, or "System" for the power
+menu. This is a
 mouse-only convenience; touch and keyboard users get the same text via the
 icon's accessibility label.
 
@@ -241,6 +262,9 @@ on the web Settings page:
 - **Change pictures every**: 10 s, 30 s, 1, 2, 5, 10 or 30 minutes
   (`model.time_delay`). A time set on the web page that is not one of these is
   shown below the choices and kept until you pick one.
+- **Show**: *Photos and videos* (the default), *Photos only* or *Videos only*
+  (`model.media_types` `all`, `images` or `videos`). The same choice as the
+  dock's photos / videos button.
 - **Picture fit**: *Whole picture, blurred edges* (the default:
   `viewer.fit` and `viewer.blur_edges` on, `viewer.mat_images` off), *Fill the
   screen and crop* (all three off) or *Mat frame* (`viewer.mat_images` 0.01,

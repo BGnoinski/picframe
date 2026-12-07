@@ -16,6 +16,7 @@ import type {
   DisplayRotationState,
   DockLayout,
   InputAction,
+  MediaTypesChoice,
   OverlayAnchor,
   OverlayShellConfig,
   PluginEntry,
@@ -102,6 +103,54 @@ const SVG_LANDSCAPE = svgIcon(
 const SVG_PORTRAIT = svgIcon(
   '<rect x="6" y="2" width="12" height="20" rx="2"/><line x1="10" y1="18" x2="14" y2="18"/>'
 )
+
+/** Media button icons: the kinds of media the slideshow shows now. */
+const SVG_PHOTO = svgIcon(
+  '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/>' +
+    '<polyline points="21 15 16 10 5 21"/>'
+)
+const SVG_VIDEO = svgIcon(
+  '<polygon points="23 7 16 12 23 17 23 7"/><rect x="1" y="5" width="15" height="14" rx="2"/>'
+)
+const SVG_PHOTO_VIDEO = svgIcon(
+  '<rect x="2" y="7" width="15" height="15" rx="2"/><path d="M7 2h13a2 2 0 0 1 2 2v13"/>' +
+    '<polygon points="8 11 13 14.5 8 18 8 11"/>'
+)
+
+/** One choice of the dock's media button: the action it sends and how the
+ * button and its menu show it. */
+export interface MediaTypesEntry {
+  value: MediaTypesChoice
+  action: InputAction
+  label: string
+  icon: string
+}
+
+export const MEDIA_TYPES_ENTRIES: readonly MediaTypesEntry[] = [
+  { value: 'all', action: 'show_all', label: 'Photos and videos', icon: SVG_PHOTO_VIDEO },
+  { value: 'images', action: 'show_images', label: 'Photos only', icon: SVG_PHOTO },
+  { value: 'videos', action: 'show_videos', label: 'Videos only', icon: SVG_VIDEO }
+]
+
+function mediaTypesEntry(value: MediaTypesChoice): MediaTypesEntry {
+  return MEDIA_TYPES_ENTRIES.find(entry => entry.value === value) ?? MEDIA_TYPES_ENTRIES[0]
+}
+
+function isMediaTypesChoice(value: unknown): value is MediaTypesChoice {
+  return MEDIA_TYPES_ENTRIES.some(entry => entry.value === value)
+}
+
+/** One row of a dock dropdown menu (the System menu or the media menu). */
+interface MenuItem {
+  label: string
+  icon: string
+  /** `severe` items get the warm hover tint (reboot/shutdown/restart). */
+  severe: boolean
+  /** Set for a choice menu: the row is a `menuitemradio` showing whether it is
+   * the current choice. Left out for a plain command row. */
+  checked?: boolean
+  onSelect: () => void
+}
 
 /** Build the confirm entry for the orientation button. The button offers the
  * orientation the picture is not in now; switching restarts Picframe, so it
@@ -206,6 +255,9 @@ export class Dock {
   /** Rotation state for the orientation button; null (or not available)
    * hides the button. */
   private displayRotation: DisplayRotationState | null = null
+  /** Which kinds of media the slideshow shows, for the media button; null
+   * (the worker sent no `media_types`) hides the button. */
+  private mediaTypes: MediaTypesChoice | null = null
   /** Dock placement (#758): position/margin/idle_hide_seconds. Applied inline
    * to `#pf-dock` in `render()` (the `pf-anchor-*` classes hardcode 12px, so
    * the dock uses inline styles to keep `margin` configurable). */
@@ -230,8 +282,10 @@ export class Dock {
    * z_order (#763). Plugin panels still live in {@link root}. */
   private readonly dockRoot: HTMLElement
   private readonly callbacks: DockCallbacks
-  /** Whether the danger dropdown is currently open (#763). */
-  private dangerOpen = false
+  /** Whether a dock dropdown (System or media menu) is open (#763). */
+  private menuOpen = false
+  /** The dock button whose dropdown is open; refocused when it closes. */
+  private menuTrigger: HTMLElement | null = null
   /** Last on-screen plugin set emitted via `onOnScreenPluginsChange` (#766).
    * `null` until the first emission so the dock reports its initial on-screen
    * state after the first render (already-connected browsers learn it then);
@@ -377,6 +431,7 @@ export class Dock {
     this.contentOffset = config.content_offset ?? { top: 0, bottom: 0, left: 0, right: 0 }
     this.dockLayout = config.dock_layout ?? this.dockLayout
     this.displayRotation = config.display_rotation ?? null
+    this.mediaTypes = isMediaTypesChoice(config.media_types) ? config.media_types : null
     this.visiblePlugins = this.resolveVisiblePlugins(config)
     this.render()
   }
@@ -547,7 +602,7 @@ export class Dock {
     const enabled = this.plugins.filter(p => this.enabledPlugins.includes(p.id))
     // Close any open dropdown / confirm modal before re-rendering so a config
     // push never leaves a stale overlay pointing at removed DOM (#763).
-    this.closeDangerDropdown()
+    this.closeMenu()
     this.closeConfirm()
     // A re-render replaces every dock icon (replaceChildren below); drop any
     // showing tooltip so it does not float over the rebuilt dock.
@@ -583,6 +638,11 @@ export class Dock {
       ),
       this.buildTransportButton('next', SVG_NEXT, 'Next')
     ]
+    // The media button sits with the playback controls: it chooses what the
+    // slideshow plays (photos, videos or both).
+    if (this.mediaTypes !== null) {
+      children.push(this.buildMediaTypesButton(this.mediaTypes))
+    }
     if (enabled.length > 0) {
       children.push(this.buildDivider())
       children.push(...enabled.map(p => this.buildIcon(p)))
@@ -836,32 +896,115 @@ export class Dock {
     btn.setAttribute('aria-label', 'System')
     btn.setAttribute('data-tooltip', 'System')
     btn.setAttribute('aria-haspopup', 'menu')
-    btn.setAttribute('aria-expanded', String(this.dangerOpen))
+    btn.setAttribute('aria-expanded', String(this.menuOpen))
     btn.innerHTML = SVG_POWER
     btn.addEventListener('click', e => {
       e.stopPropagation()
-      if (this.dangerOpen) this.closeDangerDropdown()
-      else this.openDangerDropdown(btn)
+      this.toggleMenu(btn, () => this.dangerMenuItems())
     })
     return btn
   }
 
-  /** Open the danger dropdown anchored below the trigger button (#763). On
-   * open, focus jumps to the first menu item and a capture-phase key handler
-   * traps Tab/Arrows within the menu and closes on Escape (#777), mirroring the
+  /** The System menu rows: each opens a confirm dialog before its action. */
+  private dangerMenuItems(): MenuItem[] {
+    return DANGER_ENTRIES.map(entry => ({
+      label: entry.label,
+      icon: entry.icon,
+      severe: entry.severe,
+      onSelect: () => this.openConfirm(entry)
+    }))
+  }
+
+  /** Build the media button: its icon shows the current choice, and a tap
+   * opens a three-row menu (Photos and videos / Photos only / Videos only).
+   * No confirm: the change is harmless and easy to undo. */
+  private buildMediaTypesButton(current: MediaTypesChoice): HTMLElement {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'pf-dock-icon pf-dock-media'
+    btn.setAttribute('data-dock-role', 'media_types')
+    btn.setAttribute('aria-haspopup', 'menu')
+    btn.setAttribute('aria-expanded', 'false')
+    this.paintMediaTypesButton(btn, current)
+    btn.addEventListener('click', e => {
+      e.stopPropagation()
+      this.toggleMenu(btn, () => this.mediaTypesMenuItems())
+    })
+    return btn
+  }
+
+  private paintMediaTypesButton(btn: HTMLElement, current: MediaTypesChoice): void {
+    const entry = mediaTypesEntry(current)
+    const label = `Showing: ${entry.label}`
+    btn.innerHTML = entry.icon
+    btn.setAttribute('aria-label', label)
+    btn.setAttribute('data-tooltip', label)
+    btn.setAttribute('data-media-types', entry.value)
+  }
+
+  /** The media menu rows, with the current choice checked. */
+  private mediaTypesMenuItems(): MenuItem[] {
+    return MEDIA_TYPES_ENTRIES.map(entry => ({
+      label: entry.label,
+      icon: entry.icon,
+      severe: false,
+      checked: entry.value === this.mediaTypes,
+      onSelect: () => this.chooseMediaTypes(entry)
+    }))
+  }
+
+  /** Send a media choice and show it on the button straight away. The worker
+   * confirms it with a config push once Picframe has stored it. */
+  private chooseMediaTypes(entry: MediaTypesEntry): void {
+    if (entry.value === this.mediaTypes) return
+    this.mediaTypes = entry.value
+    const btn = this.dockRoot.querySelector<HTMLElement>(
+      '.pf-dock-icon[data-dock-role="media_types"]'
+    )
+    if (btn) this.paintMediaTypesButton(btn, entry.value)
+    this.callbacks.onAction(entry.action)
+  }
+
+  /** Open `trigger`'s menu, or close it when that menu is already open. A tap
+   * on a different dock menu button swaps menus. */
+  private toggleMenu(trigger: HTMLElement, items: () => MenuItem[]): void {
+    if (this.menuOpen && this.menuTrigger === trigger) {
+      this.closeMenu()
+      return
+    }
+    this.openMenu(trigger, items())
+  }
+
+  /** Open a dock dropdown anchored below its trigger button (#763): the
+   * System menu or the media menu. On open, focus jumps to the checked row (a
+   * choice menu) or the first row, and a capture-phase key handler traps
+   * Tab/Arrows within the menu and closes on Escape (#777), mirroring the
    * confirm modal. */
-  private openDangerDropdown(triggerBtn: HTMLElement): void {
-    this.closeDangerDropdown()
-    this.dangerOpen = true
+  private openMenu(triggerBtn: HTMLElement, menuItems: MenuItem[]): void {
+    this.closeMenu(false)
+    this.menuOpen = true
+    this.menuTrigger = triggerBtn
     triggerBtn.setAttribute('aria-expanded', 'true')
     const dropdown = document.createElement('div')
     dropdown.id = DANGER_DROPDOWN_ID
     dropdown.setAttribute('role', 'menu')
-    for (const entry of DANGER_ENTRIES) {
+    const label = triggerBtn.getAttribute('data-tooltip')
+    if (label) dropdown.setAttribute('aria-label', label)
+    let focusTarget: HTMLButtonElement | null = null
+    for (const entry of menuItems) {
       const item = document.createElement('button')
       item.type = 'button'
       item.className = 'pf-danger-item' + (entry.severe ? ' pf-danger-item--severe' : '')
-      item.setAttribute('role', 'menuitem')
+      if (entry.checked === undefined) {
+        item.setAttribute('role', 'menuitem')
+      } else {
+        item.setAttribute('role', 'menuitemradio')
+        item.setAttribute('aria-checked', String(entry.checked))
+        if (entry.checked) {
+          item.classList.add('pf-danger-item--checked')
+          focusTarget = item
+        }
+      }
       const iconSpan = document.createElement('span')
       iconSpan.setAttribute('aria-hidden', 'true')
       iconSpan.innerHTML = entry.icon
@@ -870,8 +1013,8 @@ export class Dock {
       item.append(iconSpan, labelSpan)
       item.addEventListener('click', ev => {
         ev.stopPropagation()
-        this.closeDangerDropdown()
-        this.openConfirm(entry)
+        this.closeMenu()
+        entry.onSelect()
       })
       dropdown.appendChild(item)
     }
@@ -913,8 +1056,8 @@ export class Dock {
     dropdown.style.top = `${top}px`
     this.boundDangerOutside = (ev: PointerEvent) => {
       const target = ev.target as Node | null
-      if (target && !dropdown.contains(target) && target !== triggerBtn) {
-        this.closeDangerDropdown()
+      if (target && !dropdown.contains(target) && !triggerBtn.contains(target)) {
+        this.closeMenu()
       }
     }
     window.setTimeout(() => {
@@ -937,7 +1080,7 @@ export class Dock {
       if (e.key === 'Escape') {
         e.stopImmediatePropagation()
         e.preventDefault()
-        this.closeDangerDropdown()
+        this.closeMenu()
         return
       }
       if (e.key === 'Tab') {
@@ -981,14 +1124,15 @@ export class Dock {
       }
     }
     window.addEventListener('keydown', this.boundDangerKey, true)
-    items[0]?.focus()
+    ;(focusTarget ?? items[0])?.focus()
   }
 
-  /** Close and detach the danger dropdown (#763). Removes the capture-phase key
-   * handler and refocuses the trigger so the keyboard user isn't stranded on
-   * `<body>` after the focused menu item is removed from the DOM (#777). */
-  private closeDangerDropdown(): void {
-    const wasOpen = this.dangerOpen
+  /** Close and detach the open dock dropdown (#763). Removes the capture-phase
+   * key handler and refocuses the trigger so the keyboard user isn't stranded
+   * on `<body>` after the focused menu item is removed from the DOM (#777).
+   * `refocus` is false when another menu is about to open in its place. */
+  private closeMenu(refocus = true): void {
+    const wasOpen = this.menuOpen
     if (this.boundDangerKey) {
       window.removeEventListener('keydown', this.boundDangerKey, true)
       this.boundDangerKey = null
@@ -998,14 +1142,15 @@ export class Dock {
       this.boundDangerOutside = null
     }
     this.dockRoot.querySelector(`#${DANGER_DROPDOWN_ID}`)?.remove()
-    this.dangerOpen = false
-    const trigger = this.dockRoot.querySelector<HTMLElement>('.pf-dock-danger')
+    this.menuOpen = false
+    const trigger = this.menuTrigger
+    this.menuTrigger = null
     trigger?.setAttribute('aria-expanded', 'false')
     // #777: Only refocus when the dropdown was actually open — render() calls
     // this defensively (the menu may not be open) and an unconditional focus
     // here would steal focus from the dock button the user had focused,
     // breaking the focus-restoration snapshot taken right after.
-    if (wasOpen) trigger?.focus()
+    if (wasOpen && refocus && trigger?.isConnected) trigger.focus()
   }
 
   /** Open a confirm modal for a danger entry (#763). Cancel closes the modal;
@@ -1193,7 +1338,7 @@ export class Dock {
       // can enter the menu from the trigger (the dropdown's own capture-phase
       // handler takes over once focus is inside). Without this guard the trap
       // would wrap the trigger's Tab back to the first dock button.
-      if (this.dangerOpen) return
+      if (this.menuOpen) return
       const buttons = Array.from(dock.querySelectorAll<HTMLButtonElement>('.pf-dock-icon'))
       if (buttons.length === 0) return
       const first = buttons[0]
@@ -1326,8 +1471,8 @@ export class Dock {
    * modal has its own capture-phase Escape handler (with stopPropagation) so it
    * never reaches this path while open. */
   closeMenuIfOpen(): boolean {
-    const wasOpen = this.dangerOpen
-    this.closeDangerDropdown()
+    const wasOpen = this.menuOpen
+    this.closeMenu()
     return wasOpen
   }
 
@@ -1336,7 +1481,7 @@ export class Dock {
    * faded dock — the dropdown is a sibling of #pf-dock and the idle CSS only
    * hides #pf-dock) and by destroy() for teardown. */
   closeOverlays(): void {
-    this.closeDangerDropdown()
+    this.closeMenu()
     this.closeConfirm()
     this.hideTooltip()
   }
