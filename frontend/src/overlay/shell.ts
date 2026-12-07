@@ -483,8 +483,16 @@ export class OverlayShell {
    */
   private readonly onPluginMessage = (e: MessageEvent): void => {
     const data = e.data as Partial<NetworkRequest> & { type?: unknown }
-    if (!data || data.type !== 'picframe:network') return
+    if (!data) return
+    if (data.type !== 'picframe:network' && data.type !== 'picframe:close') return
     if (this.dock.pluginIdForWindow(e.source) !== WIFI_PLUGIN_ID) return
+    if (data.type === 'picframe:close') {
+      // The panel's Close button, or its inactivity timeout, asks to close it.
+      if (this.root.classList.contains('pf-root--wifi-open')) {
+        this.dock.togglePlugin(WIFI_PLUGIN_ID)
+      }
+      return
+    }
     if (!data.request || !NETWORK_REQUESTS.includes(data.request)) return
     sendNetworkRequest(WIFI_PLUGIN_ID, {
       request_id: String(data.request_id ?? ''),

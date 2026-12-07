@@ -641,6 +641,23 @@ describe('OverlayShell - Wi-Fi plugin network relay', () => {
     post(frameWindow('wifi'), { type: 'picframe:other', request_id: 'r4', request: 'scan' })
     expect(send).not.toHaveBeenCalled()
   })
+
+  it('closes the wifi panel when the wifi plugin asks to close', () => {
+    const send = bootWifi()
+    post(frameWindow('wifi'), { type: 'picframe:close' })
+    expect(panel('wifi')).toBeNull()
+    expect(panel('other')).not.toBeNull()
+    expect(root.classList.contains('pf-root--wifi-open')).toBe(false)
+    expect(send).toHaveBeenCalledWith({ action: '__set_visible_plugins', plugins: ['other'] })
+  })
+
+  it('ignores a close request from another plugin or an unknown window', () => {
+    const send = bootWifi()
+    post(frameWindow('other'), { type: 'picframe:close' })
+    post(null, { type: 'picframe:close' })
+    expect(panel('wifi')).not.toBeNull()
+    expect(send).not.toHaveBeenCalled()
+  })
 })
 
 describe('OverlayShell - Wi-Fi panel takes touches and closes on an outside tap', () => {
