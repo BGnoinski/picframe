@@ -787,6 +787,15 @@ esac
 
 # 7. Execute system initialization
 echo "[7/7] Initializing Picframe environment..."
+# init --force deletes and recreates the databases. A running Picframe keeps
+# them open, so stop it first or the rebuild fails part way with
+# "disk I/O error" and leaves a half-seeded configuration.
+SERVICE_WAS_ACTIVE=false
+if systemctl is-active --quiet picframe.service; then
+    echo "  -> Stopping the running picframe.service before rebuilding its databases"
+    systemctl stop picframe.service
+    SERVICE_WAS_ACTIVE=true
+fi
 sudo -u "$ACTUAL_USER" "$VENV_DIR/bin/picframe" init --force
 
 CONFIG_DB_PATH="$ACTUAL_HOME/.picframe/data/config.db3"
@@ -806,6 +815,10 @@ PY
 if [ "$ENABLE_SERVICE" = true ]; then
     echo "  -> Creating and enabling systemd service: picframe.service"
     configure_systemd_service
+    if [ "$SERVICE_WAS_ACTIVE" = true ]; then
+        echo "  -> Starting picframe.service again"
+        systemctl start picframe.service
+    fi
 fi
 
 configure_avahi_service

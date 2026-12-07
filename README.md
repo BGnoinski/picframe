@@ -90,7 +90,9 @@ sudo ./install_picframe.sh --branch dev
 
 The current helper script installs system packages, creates a Python virtual
 environment, installs Picframe from GitHub `main` by default, provisions the
-selected locale, and runs `picframe init --force`. Use `--source local` or
+selected locale, and runs `picframe init --force`, which resets the settings
+database to the defaults. If `picframe.service` is running, the script stops it
+for that step and starts it again at the end. Use `--source local` or
 `--source pypi` for alternate install sources. Add `--enable-service` to create
 and enable a `picframe.service` systemd unit for boot startup.
 
