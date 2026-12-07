@@ -46,6 +46,7 @@ class PlayCommand(IpcMessage):
     host_backdrop_path: str | None = None
     host_backdrop_rect: tuple[int, int, int, int] | list[int] | None = None
     content_fit: str | None = None
+    video_presenter: str | None = None
     type: str = field(default="play", init=False)
 
 

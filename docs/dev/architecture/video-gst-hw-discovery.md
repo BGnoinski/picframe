@@ -54,7 +54,38 @@ reasons, `gtk_video_presenter.py` owns GTK4 host/window/picture behavior, and
 `gst_pipeline_builder.py` owns GTK playbin and GTK-compatible pipeline
 construction.
 
-### Current Handoff Strategy: GTK Wayland Presentation
+### Current Handoff Strategy: waylandsink, with GTK Fallback
+`viewer.video_presenter` picks how the worker presents video. The default,
+`wayland`, builds a `playbin` whose video sink is `waylandsink`
+(`fullscreen=true`, `rotate-method=auto`, and `force-aspect-ratio` turned off
+only for fill/stretch). Hardware decoders hand DMABuf frames straight to the
+compositor, which scales, rotates and composites them on the GPU. On a
+Raspberry Pi 5 under labwc this plays the sample library at 30 fps with no
+dropped frames, where the GTK4 paths below manage 5-8 fps. Software and
+compatible decisions use `uridecodebin ! queue ! videoconvert ! waylandsink`
+with the same sink settings. No GTK4 window is created on this path. First-frame
+detection still reads the `rendered` count from the sink's `stats`, and EOS,
+pause, resume and stop use the same pipeline state changes; the pipeline goes to
+`NULL` between videos. A failed hardware `playbin` retries once on the
+compatible `waylandsink` pipeline.
+
+The worker falls back to the GTK4 presentation below when the setting is `gtk`,
+`WAYLAND_DISPLAY` is not set, `waylandsink` is not installed, or the
+`waylandsink` pipeline cannot be built.
+
+Limits of the `waylandsink` path, v1:
+- The surface is always fullscreen. Custom `viewer.display_*` rectangles and the
+  transition-frame `content_rect` are not applied.
+- Letterbox and pillarbox bars are plain black. There is no blurred backdrop,
+  mat, or `viewer.background` fill around the video.
+- The worker does not draw the `PAUSED` label over the video.
+- Not yet verified on device: how the surface stacks against the WebKit
+  layer-shell overlay; `rotate-method=auto` when the output itself is rotated 90
+  degrees; and whether the EOS handoff back to pi3d flickers. The early
+  Raspberry Pi 4 PoC below saw a short pi3d redraw flicker when a covering
+  `waylandsink` surface closed.
+
+#### GTK Wayland Presentation
 Raspberry Pi 4 / labwc PoC testing showed that a fully covering plain
 `waylandsink` surface can trigger a short pi3d redraw flicker when the video
 surface closes at EOS. Production playback therefore requires GTK4

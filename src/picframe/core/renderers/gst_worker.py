@@ -60,6 +60,9 @@ logging.basicConfig(
 logger = logging.getLogger("gst_worker")
 
 GTK_PRESENTATION_UNAVAILABLE_CODE = "gtk_presentation_unavailable"
+VIDEO_PRESENTER_WAYLAND = "wayland"
+VIDEO_PRESENTER_GTK = "gtk"
+WAYLAND_SINK_NAME = "waylandsink"
 EOS_GTK_WINDOW_OPACITY = 0.99
 STARTUP_GTK_WINDOW_OPACITY = 0.0
 FIRST_FRAME_PROBE_INTERVAL_MS = 16
@@ -80,6 +83,7 @@ class PlayRequest:
     host_backdrop_path: str | None = None
     host_backdrop_rect: tuple[int, int, int, int] | list[int] | None = None
     content_fit: str | None = None
+    video_presenter: str | None = None
 
 
 try:
@@ -397,6 +401,7 @@ class GstWorker:
                 cmd.host_backdrop_path,
                 cmd.host_backdrop_rect,
                 cmd.content_fit,
+                cmd.video_presenter,
             )
         elif isinstance(cmd, PauseCommand):
             self._handle_pause()
@@ -424,6 +429,7 @@ class GstWorker:
         host_backdrop_path: str | None = None,
         host_backdrop_rect: tuple[int, int, int, int] | list[int] | None = None,
         content_fit: str | None = None,
+        video_presenter: str | None = None,
     ) -> None:
         try:
             self._pause_requested = False
@@ -445,6 +451,7 @@ class GstWorker:
                 host_backdrop_path=host_backdrop_path,
                 host_backdrop_rect=host_backdrop_rect,
                 content_fit=content_fit,
+                video_presenter=video_presenter,
             )
             self._current_stream_facts = stream_facts
             self._current_max_software_decode_resolution = max_software_decode_resolution
@@ -464,6 +471,7 @@ class GstWorker:
                 host_backdrop_path=host_backdrop_path,
                 host_backdrop_rect=host_backdrop_rect,
                 content_fit=content_fit,
+                video_presenter=video_presenter,
             )
         except Exception as e:
             logger.error(f"Exception during playback setup: {e}")
@@ -488,6 +496,7 @@ class GstWorker:
         host_backdrop_path: str | None = None,
         host_backdrop_rect: tuple[int, int, int, int] | list[int] | None = None,
         content_fit: str | None = None,
+        video_presenter: str | None = None,
     ) -> None:
         self._handle_stop()
 
@@ -525,10 +534,18 @@ class GstWorker:
                     ),
                 )
 
-            if fit_display and pipeline_variant in {
-                PIPELINE_HARDWARE_DIRECT,
-                PIPELINE_HARDWARE_PLAYBIN,
-            }:
+            use_wayland = self._use_wayland_presenter(video_presenter)
+            # GTK can only stretch-to-fit on the compatible path; waylandsink
+            # stretches any pipeline by dropping force-aspect-ratio.
+            if (
+                not use_wayland
+                and fit_display
+                and pipeline_variant
+                in {
+                    PIPELINE_HARDWARE_DIRECT,
+                    PIPELINE_HARDWARE_PLAYBIN,
+                }
+            ):
                 pipeline_variant = PIPELINE_COMPATIBLE
                 fallback_reason = fallback_reason or "video_fit_display"
 
@@ -567,6 +584,30 @@ class GstWorker:
                 decision.software_limit,
                 decision.fallback_reason,
             )
+            if use_wayland:
+                wayland_pipeline, wayland_variant = self._create_wayland_pipeline(
+                    uri,
+                    pipeline_variant,
+                    force_software_decoders=force_software_decoders,
+                    fit_display=fit_display,
+                    content_fit=content_fit,
+                )
+                if wayland_pipeline is not None:
+                    self._run_pipeline(
+                        uri,
+                        wayland_pipeline,
+                        wayland_variant,
+                        WAYLAND_SINK_NAME,
+                        decision,
+                        force_software_decoders=force_software_decoders,
+                        fallback_reason=fallback_reason,
+                    )
+                    return
+                logger.warning(
+                    "waylandsink video presentation unavailable (%s); falling back to GTK4.",
+                    self._pipeline_builder.last_failure,
+                )
+
             gtk_pipeline = None
             gtk_playbin_attempted = False
             self._gtk_presentation_failure = None
@@ -647,57 +688,131 @@ class GstWorker:
                 self._send_gtk_presentation_unavailable_error()
                 return
 
-            self._reset_pipeline_telemetry(
+            self._run_pipeline(
+                uri,
+                gtk_pipeline,
                 pipeline_variant,
                 sink_name,
-                decision=decision.decision,
-                hardware_limit=decision.hardware_limit,
-                software_limit=decision.software_limit,
-            )
-            self._send_video_diagnostics(
-                stage="decision",
+                decision,
+                force_software_decoders=force_software_decoders,
                 fallback_reason=fallback_reason,
             )
-            self.pipeline = gtk_pipeline
-            if force_software_decoders:
-                logger.info("Retrying %s with software decoders forced.", uri)
-            self._connect_pipeline_telemetry_hooks()
-            self._send_video_diagnostics(
-                stage="pipeline",
-                fallback_reason=fallback_reason,
-            )
-
-            try:
-                self.pipeline.set_property("volume", self.volume)
-            except TypeError:
-                pass
-
-            self.bus = self.pipeline.get_bus()
-            self.bus.add_signal_watch()
-            self.bus.connect("message::eos", self._on_eos)
-            self.bus.connect("message::error", self._on_error)
-            self.bus.connect("message::async-done", self._on_async_done)
-
-            ret = self.pipeline.set_state(Gst.State.PLAYING)
-            if ret == Gst.StateChangeReturn.FAILURE:
-                logger.error(f"Failed to set pipeline state to PLAYING for {uri}")
-                if self._should_retry_with_compatible_pipeline(
-                    "Pipeline failed to start playing.",
-                    "",
-                ):
-                    self._retry_with_compatible_pipeline(
-                        "Pipeline failed to start playing.",
-                        "",
-                    )
-                else:
-                    self._send_event(ErrorEvent(details="Pipeline failed to start playing."))
-                    self._handle_stop()
-            else:
-                logger.info(f"Playing {uri}")
         except Exception as e:
             logger.error(f"Exception during playback setup: {e}")
             self._send_event(ErrorEvent(details=str(e)))
             self._handle_stop()
+
+    def _run_pipeline(
+        self,
+        uri: str,
+        pipeline: Any,
+        pipeline_variant: str,
+        sink_name: str,
+        decision: PlaybackDecision,
+        *,
+        force_software_decoders: bool,
+        fallback_reason: str | None,
+    ) -> None:
+        """Adopt a built pipeline, wire its bus and telemetry, and start playing."""
+        self._reset_pipeline_telemetry(
+            pipeline_variant,
+            sink_name,
+            decision=decision.decision,
+            hardware_limit=decision.hardware_limit,
+            software_limit=decision.software_limit,
+        )
+        self._send_video_diagnostics(
+            stage="decision",
+            fallback_reason=fallback_reason,
+        )
+        self.pipeline = pipeline
+        if force_software_decoders:
+            logger.info("Retrying %s with software decoders forced.", uri)
+        self._connect_pipeline_telemetry_hooks()
+        self._send_video_diagnostics(
+            stage="pipeline",
+            fallback_reason=fallback_reason,
+        )
+
+        try:
+            self.pipeline.set_property("volume", self.volume)
+        except TypeError:
+            pass
+
+        self.bus = self.pipeline.get_bus()
+        self.bus.add_signal_watch()
+        self.bus.connect("message::eos", self._on_eos)
+        self.bus.connect("message::error", self._on_error)
+        self.bus.connect("message::async-done", self._on_async_done)
+
+        ret = self.pipeline.set_state(Gst.State.PLAYING)
+        if ret == Gst.StateChangeReturn.FAILURE:
+            logger.error(f"Failed to set pipeline state to PLAYING for {uri}")
+            if self._should_retry_with_compatible_pipeline(
+                "Pipeline failed to start playing.",
+                "",
+            ):
+                self._retry_with_compatible_pipeline(
+                    "Pipeline failed to start playing.",
+                    "",
+                )
+            else:
+                self._send_event(ErrorEvent(details="Pipeline failed to start playing."))
+                self._handle_stop()
+        else:
+            logger.info("Playing %s via %s (%s)", uri, sink_name, pipeline_variant)
+
+    def _use_wayland_presenter(self, video_presenter: str | None) -> bool:
+        """
+        Whether this video should be presented through waylandsink.
+
+        waylandsink is the default: it hands decoded frames straight to the
+        compositor. GTK4 stays available as a fallback when the setting asks
+        for it, the session is not Wayland, or waylandsink is not installed.
+        """
+        if (video_presenter or VIDEO_PRESENTER_WAYLAND) == VIDEO_PRESENTER_GTK:
+            return False
+        if not os.environ.get("WAYLAND_DISPLAY"):
+            logger.info("No WAYLAND_DISPLAY; using GTK4 video presentation.")
+            return False
+        if find_best_element([WAYLAND_SINK_NAME]) != WAYLAND_SINK_NAME:
+            logger.warning("waylandsink is not installed; using GTK4 video presentation.")
+            return False
+        return True
+
+    def _create_wayland_pipeline(
+        self,
+        uri: str,
+        pipeline_variant: str,
+        *,
+        force_software_decoders: bool,
+        fit_display: bool,
+        content_fit: str | None,
+    ) -> tuple[Any | None, str]:
+        """
+        Build the waylandsink pipeline for a playback decision.
+
+        Hardware decisions use playbin, which keeps DMABuf frames end to end.
+        Compatible and software decisions decode with uridecodebin and convert
+        frames, mirroring the GTK compatible path.
+        """
+        if not force_software_decoders and pipeline_variant in {
+            PIPELINE_HARDWARE_DIRECT,
+            PIPELINE_HARDWARE_PLAYBIN,
+        }:
+            pipeline = self._pipeline_builder.build_wayland_playbin_pipeline(
+                uri,
+                fit_display=fit_display,
+                content_fit=content_fit,
+            )
+            return pipeline, PIPELINE_HARDWARE_PLAYBIN
+        pipeline = self._pipeline_builder.build_wayland_compatible_pipeline(
+            uri,
+            force_software_decoders=force_software_decoders,
+            fit_display=fit_display,
+            content_fit=content_fit,
+        )
+        return pipeline, PIPELINE_COMPATIBLE
 
     def _select_sink_name(self) -> str:
         sink_name = find_best_element(["waylandsink", "glimagesink", "ximagesink", "autovideosink"])
@@ -1843,7 +1958,13 @@ class GstWorker:
     def _should_retry_with_compatible_pipeline(self, message: str, debug: str) -> bool:
         return (
             self._current_play_request is not None
-            and self._current_pipeline_variant in {PIPELINE_HARDWARE_DIRECT, PIPELINE_GTK_PLAYBIN}
+            and (
+                self._current_pipeline_variant in {PIPELINE_HARDWARE_DIRECT, PIPELINE_GTK_PLAYBIN}
+                or (
+                    self._current_sink_name == WAYLAND_SINK_NAME
+                    and self._current_pipeline_variant == PIPELINE_HARDWARE_PLAYBIN
+                )
+            )
             and not self._compatible_pipeline_retry_attempted
             and self._is_negotiation_or_stream_error(message, debug)
         )
@@ -1878,6 +1999,7 @@ class GstWorker:
             host_backdrop_path=request.host_backdrop_path,
             host_backdrop_rect=request.host_backdrop_rect,
             content_fit=request.content_fit,
+            video_presenter=request.video_presenter,
         )
 
     def _should_retry_with_software_decode(self, message: str, debug: str) -> bool:
@@ -1928,6 +2050,7 @@ class GstWorker:
             host_backdrop_path=request.host_backdrop_path,
             host_backdrop_rect=request.host_backdrop_rect,
             content_fit=request.content_fit,
+            video_presenter=request.video_presenter,
         )
 
     def _on_async_done(self, bus: Any, msg: Any) -> None:

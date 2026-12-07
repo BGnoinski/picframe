@@ -219,6 +219,7 @@ def run_picframe(
     video_player = GstVideoRenderer(
         event_publisher=event_bus,
         max_software_decode_resolution=max_software_decode_resolution,
+        video_presenter=str(_config_repo.get_app_config("viewer.video_presenter", "wayland")),
     )
 
     # 5b. Initialize Overlay Controller (WebKitGTK touch overlay, #739).

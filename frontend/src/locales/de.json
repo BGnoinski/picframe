@@ -568,6 +568,7 @@
       "video_fit_display": "default=False, True => scale video to match display size (video may have distortion) False => scale video without distortion (video may have black bars)",
       "show_text_on_video": "default=False, True zeigt die konfigurierte Textüberlagerung während Videos abgespielt werden. False unterdrückt die Textüberlagerung bei der Videowiedergabe.",
       "max_software_decode_resolution": "default=\"1280x720\", maximale Auflösung für Software-Video-Dekodierung. Videos, die diese Auflösung und die Hardware-Limits überschreiten, werden übersprungen.",
+      "video_presenter": "default=\"wayland\", wie Videos angezeigt werden. wayland gibt dekodierte Bilder direkt an den Compositor (fluessige Hardware-Wiedergabe, schwarze Balken um Videos, die den Bildschirm nicht fuellen). gtk nutzt das aeltere GTK4-Fenster (unscharfer Hintergrund, langsamer). Faellt auf gtk zurueck, wenn Wayland nicht verfuegbar ist.",
       "kenburns": "default=False, will set fit->False and blur_edges->False",
       "display_x": "offset from left of screen (can be negative)",
       "display_y": "offset from top of screen (can be negative)",

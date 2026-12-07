@@ -530,6 +530,42 @@ def test_engine_refreshes_video_decode_ceiling_on_viewer_config_change(
     mock_video_player.set_max_software_decode_resolution.assert_called_once_with("1920x1080")
 
 
+def test_engine_config_change_refreshes_video_presenter(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> None:
+    settings = {
+        "viewer.max_software_decode_resolution": "1280x720",
+        "viewer.video_presenter": "gtk",
+    }
+    mock_config_repo = MagicMock()
+    mock_config_repo.get_app_config.side_effect = lambda key, default=None: settings.get(
+        key, default
+    )
+    mock_video_player = MagicMock()
+    engine = PlaybackEngine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        config_repository=mock_config_repo,
+        video_player=mock_video_player,
+    )
+
+    engine._handle_state_event(
+        StateEvent(
+            state=State.CONFIG_CHANGED,
+            payload={"updated_sections": ["viewer"]},
+        )
+    )
+
+    mock_video_player.set_video_presenter.assert_called_once_with("gtk")
+
+
 def test_engine_purge_does_not_rebuild_playlist_while_renderer_blocked(
     mock_event_publisher: MagicMock,
     mock_event_subscriber: MagicMock,
