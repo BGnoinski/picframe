@@ -85,6 +85,7 @@ from picframe.core.renderers.overlay_ipc import (
     parse_overlay_ipc_message,
 )
 from picframe.core.utils.qr_code import qr_matrix
+from picframe.infrastructure.os import egl_probe
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
 
 logger = logging.getLogger(__name__)
@@ -216,6 +217,50 @@ _LAYER_SHELL_SEARCH_DIRS = (
 )
 
 
+# Private copy of an older Mesa (Debian's, with OpenGL ES 1) that the installer
+# puts here on systems whose Mesa breaks GTK's EGL config choice. Only the
+# overlay worker loads it. See picframe.infrastructure.os.egl_probe.
+PRIVATE_MESA_DIR = "/usr/local/lib/picframe-mesa"
+_PRIVATE_MESA_EGL = "libEGL_mesa.so.0"
+_EGL_PROBE_TIMEOUT_SECONDS = 10.0
+
+
+def _private_mesa_installed(mesa_dir: str = PRIVATE_MESA_DIR) -> bool:
+    """Return ``True`` when the installer's private Mesa copy is present."""
+    return os.path.isfile(os.path.join(mesa_dir, _PRIVATE_MESA_EGL))
+
+
+def _system_egl_has_gtk_configs() -> bool | None:
+    """Run the EGL check in a child process against the system Mesa.
+
+    Returns:
+        bool | None: ``True`` when GTK can get an EGL config, ``False`` when it
+        cannot (the Mesa regression), ``None`` when the check could not run.
+    """
+    try:
+        result = subprocess.run(
+            [sys.executable, "-m", "picframe.infrastructure.os.egl_probe"],
+            check=False,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=_EGL_PROBE_TIMEOUT_SECONDS,
+        )
+    except (OSError, subprocess.SubprocessError) as e:
+        logger.warning("Could not run the EGL check for the overlay: %s", e)
+        return None
+    if result.returncode == egl_probe.EXIT_CONFIGS_FOUND:
+        return True
+    if result.returncode == egl_probe.EXIT_NO_CONFIGS:
+        return False
+    logger.warning(
+        "EGL check for the overlay was inconclusive (exit code %s): %s",
+        result.returncode,
+        (result.stderr or "").strip(),
+    )
+    return None
+
+
 def _resolve_layer_shell_so() -> str | None:
     """Return the absolute path to the gtk4-layer-shell runtime ``.so``.
 
@@ -333,6 +378,11 @@ class WebKitOverlayRenderer(IOverlayController):
         # its default (playing) until the next state change. ``None`` = no state
         # event seen yet this run.
         self._last_playback_state: str | None = None
+        # Whether the worker should load the installer's private Mesa: decided
+        # once per renderer by :meth:`_private_mesa_dir`, and dropped for good
+        # if a worker started with it fails to come up.
+        self._private_mesa_decided = False
+        self._private_mesa: str | None = None
 
     # --- IOverlayController ---
 
@@ -398,56 +448,28 @@ class WebKitOverlayRenderer(IOverlayController):
     # --- Worker lifecycle ---
 
     def _start_worker(self) -> None:
-        """Spawn the overlay worker subprocess and establish the IPC socket."""
-        worker_script = (
-            Path(__file__).parent.parent.parent / "infrastructure" / "overlay" / "overlay_worker.py"
-        )
-        env = self._worker_environment()
+        """Spawn the overlay worker subprocess and establish the IPC socket.
+
+        When the worker is started with the private Mesa and does not come up,
+        it is retried once with the system Mesa, and the private copy is not
+        used again by this renderer.
+        """
+        mesa_dir = self._private_mesa_dir()
         try:
-            self._worker_process = subprocess.Popen(
-                [
-                    sys.executable,
-                    str(worker_script),
-                    "--socket",
-                    self._socket_path,
-                    "--html-dir",
-                    str(self._html_dir),
-                    "--plugin-dir",
-                    str(self._plugin_dir),
-                    "--ws-port",
-                    str(self._ws_port),
-                ],
-                env=env,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                bufsize=1,
-            )
-            self._start_worker_log_reader()
-
-            assert self._worker_process is not None
-            deadline = time.monotonic() + _WORKER_SOCKET_TIMEOUT_SECONDS
-            while time.monotonic() < deadline and not os.path.exists(self._socket_path):
-                return_code = self._worker_process.poll()
-                if return_code is not None:
-                    raise RuntimeError(
-                        f"Overlay worker exited before creating IPC socket "
-                        f"(exit code {return_code}).{self._worker_log_summary()}"
-                    )
-                time.sleep(_WORKER_SOCKET_POLL_SECONDS)
-
-            if not os.path.exists(self._socket_path):
-                raise RuntimeError(
-                    f"Overlay worker failed to create IPC socket within "
-                    f"{_WORKER_SOCKET_TIMEOUT_SECONDS:.0f} seconds."
-                    f"{self._worker_log_summary()}"
+            try:
+                self._spawn_worker(self._worker_environment(mesa_dir))
+            except Exception as e:
+                if mesa_dir is None:
+                    raise
+                logger.warning(
+                    "Overlay worker did not start with the private Mesa in %s (%s); "
+                    "retrying with the system Mesa.",
+                    mesa_dir,
+                    e,
                 )
-
-            self._conn = Client(self._socket_path, family="AF_UNIX")
-            self._running = True
-            self._listener_thread = threading.Thread(target=self._listen_for_events, daemon=True)
-            self._listener_thread.start()
-            logger.info("Successfully connected to overlay worker subprocess.")
+                self._private_mesa = None
+                self._cleanup()
+                self._spawn_worker(self._worker_environment(None))
         except Exception as e:
             logger.error("Failed to start overlay worker: %s", e)
             self._publisher.publish(
@@ -459,7 +481,83 @@ class WebKitOverlayRenderer(IOverlayController):
             )
             self._cleanup()
 
-    def _worker_environment(self) -> dict[str, str]:
+    def _private_mesa_dir(self) -> str | None:
+        """Return the private Mesa directory when the overlay worker needs it.
+
+        It is used only when the installer put it in place and the system
+        Mesa gives GTK no EGL config, so the workaround switches itself off
+        once a fixed Mesa or GTK is installed. Decided once per renderer.
+        """
+        if self._private_mesa_decided:
+            return self._private_mesa
+        self._private_mesa_decided = True
+        if not _private_mesa_installed():
+            return None
+        has_configs = _system_egl_has_gtk_configs()
+        if has_configs is False:
+            logger.info(
+                "System Mesa gives GTK no EGL config; the overlay uses the private Mesa in %s.",
+                PRIVATE_MESA_DIR,
+            )
+            self._private_mesa = PRIVATE_MESA_DIR
+        elif has_configs is True:
+            logger.info(
+                "System Mesa works with GTK; the private Mesa in %s is not needed.",
+                PRIVATE_MESA_DIR,
+            )
+        return self._private_mesa
+
+    def _spawn_worker(self, env: dict[str, str]) -> None:
+        """Start the worker with ``env`` and connect to it, or raise."""
+        worker_script = (
+            Path(__file__).parent.parent.parent / "infrastructure" / "overlay" / "overlay_worker.py"
+        )
+        self._worker_process = subprocess.Popen(
+            [
+                sys.executable,
+                str(worker_script),
+                "--socket",
+                self._socket_path,
+                "--html-dir",
+                str(self._html_dir),
+                "--plugin-dir",
+                str(self._plugin_dir),
+                "--ws-port",
+                str(self._ws_port),
+            ],
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        self._start_worker_log_reader()
+
+        assert self._worker_process is not None
+        deadline = time.monotonic() + _WORKER_SOCKET_TIMEOUT_SECONDS
+        while time.monotonic() < deadline and not os.path.exists(self._socket_path):
+            return_code = self._worker_process.poll()
+            if return_code is not None:
+                raise RuntimeError(
+                    f"Overlay worker exited before creating IPC socket "
+                    f"(exit code {return_code}).{self._worker_log_summary()}"
+                )
+            time.sleep(_WORKER_SOCKET_POLL_SECONDS)
+
+        if not os.path.exists(self._socket_path):
+            raise RuntimeError(
+                f"Overlay worker failed to create IPC socket within "
+                f"{_WORKER_SOCKET_TIMEOUT_SECONDS:.0f} seconds."
+                f"{self._worker_log_summary()}"
+            )
+
+        self._conn = Client(self._socket_path, family="AF_UNIX")
+        self._running = True
+        self._listener_thread = threading.Thread(target=self._listen_for_events, daemon=True)
+        self._listener_thread.start()
+        logger.info("Successfully connected to overlay worker subprocess.")
+
+    def _worker_environment(self, mesa_dir: str | None = None) -> dict[str, str]:
         """Return the environment for the overlay worker process.
 
         Enforce ``GDK_BACKEND=wayland`` so GTK4/WebKitGTK always uses native
@@ -469,9 +567,24 @@ class WebKitOverlayRenderer(IOverlayController):
         ``Gtk4LayerShell.init_for_window()`` silently fails to create a layer
         surface (the window renders invisibly behind pi3d). See
         gtk4-layer-shell's linking.md for the rationale.
+
+        GTK's Vulkan renderer is turned off (``GDK_DISABLE=vulkan``) because on
+        the Raspberry Pi it makes the transparent overlay flicker; GTK then uses
+        OpenGL. A value already in the environment is kept.
+
+        Args:
+            mesa_dir: The private Mesa directory to load instead of the system
+                Mesa (see :meth:`_private_mesa_dir`), or ``None``.
         """
         env = os.environ.copy()
         env["GDK_BACKEND"] = "wayland"
+        env.setdefault("GDK_DISABLE", "vulkan")
+        if mesa_dir is not None:
+            existing = env.get("LD_LIBRARY_PATH", "")
+            env["LD_LIBRARY_PATH"] = f"{mesa_dir}:{existing}" if existing else mesa_dir
+            # libgbm looks for its backend in the system Mesa unless told
+            # otherwise, and mixing the two Mesa versions crashes WebKit.
+            env["GBM_BACKENDS_PATH"] = os.path.join(mesa_dir, "gbm")
         layer_shell_so = _resolve_layer_shell_so()
         if layer_shell_so:
             existing = env.get("LD_PRELOAD", "")

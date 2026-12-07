@@ -83,6 +83,39 @@ GTK/WebKit; the in-process `WebKitOverlayRenderer` is a thin IPC client (like
   `window.picframe` JS bridge, GTK-free IPC plumbing (`handle_command`/`_serve`)
   that is unit-tested headless. `main()` is the subprocess entry point.
 
+### Worker graphics stack (private Mesa workaround)
+
+GTK 4.18's `gdk_display_create_egl_config` calls `eglChooseConfig` without
+`EGL_RENDERABLE_TYPE`, so EGL applies the spec default `EGL_OPENGL_ES_BIT`
+(OpenGL ES 1). Mesa built without OpenGL ES 1 (Raspberry Pi OS Trixie's Mesa
+26.2; Mesa issue 16934) returns zero configs, GTK falls back to the Cairo
+renderer, and WebKitGTK logs "Disabled hardware acceleration because GTK
+failed to initialize GL". In that software path the overlay stops delivering
+new frames after its first opacity fade, so the dock, closed panels and the
+clock stay frozen on screen while the DOM is correct. GTK fixed the request
+upstream (commit 49b300d8, November 2026), not yet in Trixie.
+
+- The installer (`install_private_mesa` in `docs/user/install_picframe.sh`)
+  downloads the newest `libegl-mesa0`, `mesa-libgallium` and `libgbm1` older
+  than 26 from the apt sources (Debian's 25.0.x), unpacks them into
+  `/usr/local/lib/picframe-mesa` (under `/usr` so WebKit's bubblewrap sandbox
+  can read it), installs their non-Mesa dependencies, and removes the copy
+  again if `ldd` reports a missing library. It does nothing when the system
+  Mesa is older than 26.
+- `WebKitOverlayRenderer._private_mesa_dir()` uses the copy only when it is
+  present **and** `python -m picframe.infrastructure.os.egl_probe` (run in a
+  child process, so libEGL never loads into the pi3d main process) reports
+  that GTK's attribute list matches no config on the Wayland display. The
+  decision is made once per renderer. A fixed system Mesa or GTK therefore
+  switches the workaround off without a reinstall.
+- The worker then gets `LD_LIBRARY_PATH=<dir>` and
+  `GBM_BACKENDS_PATH=<dir>/gbm`; without the latter, the old `libgbm` loads
+  the system's newer `dri_gbm.so` and WebKit crashes creating its view.
+- If the worker does not come up with the copy, `_start_worker` retries once
+  with the system Mesa, logs a warning, and does not use the copy again.
+- Independently, the worker always gets `GDK_DISABLE=vulkan` (unless already
+  set): GTK's Vulkan renderer flickers the transparent overlay on the Pi.
+
 ### Worker socket-connect timeout
 
 After spawning the worker, the renderer waits for the subprocess to create its

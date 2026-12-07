@@ -203,6 +203,88 @@ EOF
     echo "  -> Announced the web interface as http://$(hostname -s).local:$web_port/"
 }
 
+# Mesa 26.x as built for Raspberry Pi OS has no OpenGL ES 1, and GTK 4.18 asks
+# EGL for a config without naming an API, so EGL assumes OpenGL ES 1 and finds
+# nothing. GTK then draws in software and the WebKitGTK overlay stops
+# repainting. Keep a private copy of the newest Mesa older than 26 from the apt
+# sources (Debian's, which still has OpenGL ES 1) for the overlay worker only;
+# Picframe loads it only when its EGL check shows the system Mesa is affected.
+PRIVATE_MESA_DIR="/usr/local/lib/picframe-mesa"
+PRIVATE_MESA_PACKAGES="libegl-mesa0 mesa-libgallium libgbm1"
+
+install_private_mesa() {
+    local system_version system_major candidate work pkg deps lib_dir missing
+
+    system_version=$(dpkg-query -W -f='${Version}' libegl-mesa0 2>/dev/null || true)
+    if [ -z "$system_version" ]; then
+        echo "  -> Mesa EGL is not installed; skipping the overlay Mesa copy."
+        return 0
+    fi
+    system_major=${system_version#*:}
+    system_major=${system_major%%.*}
+    if [ "$system_major" -lt 26 ] 2>/dev/null; then
+        echo "  -> System Mesa $system_version works with GTK; no overlay Mesa copy needed."
+        rm -rf "$PRIVATE_MESA_DIR"
+        return 0
+    fi
+
+    candidate=$(apt-cache madison libegl-mesa0 \
+        | awk -F'|' '{ gsub(/ /, "", $2); print $2 }' \
+        | while read -r version; do
+            major=${version#*:}
+            major=${major%%.*}
+            if [ "$major" -lt 26 ] 2>/dev/null; then echo "$version"; fi
+        done \
+        | sort -V | tail -n 1)
+    if [ -z "$candidate" ]; then
+        echo "  -> Warning: no Mesa older than 26 in the apt sources; the touch overlay" >&2
+        echo "     may stop repainting after its first fade on this system." >&2
+        return 0
+    fi
+
+    echo "  -> Installing Mesa $candidate for the touch overlay into $PRIVATE_MESA_DIR"
+    work=$(mktemp -d)
+    for pkg in $PRIVATE_MESA_PACKAGES; do
+        if ! (cd "$work" && apt-get download "$pkg=$candidate" >/dev/null); then
+            echo "  -> Warning: could not download $pkg $candidate; skipping the overlay Mesa copy." >&2
+            rm -rf "$work"
+            return 0
+        fi
+    done
+
+    # Runtime libraries the copy needs (LLVM, libdrm, ...), minus the Mesa
+    # packages themselves, which must stay at the system version.
+    deps=$(for deb in "$work"/*.deb; do dpkg-deb -f "$deb" Depends; done \
+        | tr ',' '\n' | sed 's/|.*//; s/(.*//; s/:any//; s/[[:space:]]//g' \
+        | grep -v -x -E 'libegl-mesa0|mesa-libgallium|libgbm1|libegl1|libglapi-mesa' \
+        | sort -u)
+    if [ -n "$deps" ]; then
+        # shellcheck disable=SC2086
+        apt-get install -y --no-install-recommends $deps >/dev/null \
+            || echo "  -> Warning: could not install all overlay Mesa dependencies." >&2
+    fi
+
+    for deb in "$work"/*.deb; do
+        dpkg-deb -x "$deb" "$work/root"
+    done
+    lib_dir=$(dirname "$(find "$work/root" -name libEGL_mesa.so.0 | head -n 1)")
+    rm -rf "$PRIVATE_MESA_DIR"
+    mkdir -p "$PRIVATE_MESA_DIR"
+    cp -a "$lib_dir/." "$PRIVATE_MESA_DIR/"
+    rm -rf "$work"
+
+    missing=$(for lib in "$PRIVATE_MESA_DIR"/libEGL_mesa.so.0 "$PRIVATE_MESA_DIR"/gbm/*.so; do
+        LD_LIBRARY_PATH="$PRIVATE_MESA_DIR" ldd "$lib" 2>/dev/null | grep "not found" || true
+    done)
+    if [ -n "$missing" ] || [ ! -f "$PRIVATE_MESA_DIR/libEGL_mesa.so.0" ]; then
+        echo "  -> Warning: the overlay Mesa copy is incomplete; removing it." >&2
+        [ -n "$missing" ] && echo "$missing" >&2
+        rm -rf "$PRIVATE_MESA_DIR"
+        return 0
+    fi
+    echo "  -> Overlay Mesa copy installed."
+}
+
 configure_labwc_kiosk_config() {
     local labwc_config_dir="$1"
     local labwc_config_tmp
@@ -549,6 +631,7 @@ if [ "$ENABLE_OVERLAY" = true ]; then
     echo "  -> Installing WebKitGTK touch overlay packages..."
     if apt-get install -y gir1.2-webkit-6.0 gir1.2-gtk4layershell-1.0 libgtk4-layer-shell0 fonts-noto-color-emoji; then
         echo "  -> WebKitGTK overlay packages installed."
+        install_private_mesa
     else
         echo "  -> Warning: overlay packages unavailable on this OS release" >&2
         echo "     (need Raspberry Pi OS Trixie / Ubuntu 24.04+)." >&2
