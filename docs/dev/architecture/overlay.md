@@ -607,7 +607,9 @@ Built-in plugins are self-contained static HTML (no build step) loaded via
 `file://` in iframes:
 
 - **clock** — analog (SVG hands) or digital styles, 12h/24h `clock_format`,
-  `show_seconds`, `show_date`. Listens for `picframe:config`.
+  `show_seconds`, `show_date`. Listens for `picframe:config`, and for
+  `picframe:data` keys `extra_text` (the `/dev/shm/clock.txt` source) and
+  `utc_offset_minutes` (see "Clock time zone" below).
 - **weather** — OpenWeatherMap One Call 3.0 (`api_key`/`lat`/`lon`/`units`/
   `language`/`refresh_seconds`); graceful error handling.
 - **meta** — current image EXIF + Leaflet map at GPS coords (CDN, offline
@@ -623,6 +625,37 @@ The shell pushes data into the active plugin's iframe via `postMessage`
   via `dock.postToActivePlugin()`, so a plugin (e.g. `meta`) reacts to photo
   changes without its own WebSocket client. `CurrentMedia.location` carries the
   GPS `{lat, lon}` (or `null`).
+
+### Clock time zone
+
+The clock does not trust the browser's local time zone. WebKitGTK formats
+local time through ICU, and ICU ships its own compiled copy of the tz rules,
+separate from the system `tzdata` package and only updated with ICU. After a
+rule change the two disagree: with tzdata 2026f and ICU 76.1 on Raspberry Pi
+OS Trixie, America/Edmonton is permanent UTC-6 to the system but still MST
+(UTC-7) to WebKit, so `new Date().getHours()` in the overlay was an hour
+behind.
+
+The overlay worker is a Python process, and Python's local time comes from the
+system (`/etc/localtime` via libc). `overlay_worker.local_utc_offset_minutes()`
+calls `time.tzset()` (so a zone changed with `timedatectl` is re-read) and
+returns `datetime.now().astimezone().utcoffset()` in minutes. The worker pushes
+it with the generic `applyPluginData` bridge as
+`{ type: 'picframe:data', key: 'utc_offset_minutes', value }` to the `clock`
+plugin: once when the shell finishes loading (`_on_load_changed` FINISHED), and
+then every `CLOCK_UTC_OFFSET_REFRESH_MS` (30 s) from a GLib timeout armed in
+`_build_surface` and cancelled in `_shutdown`. It is sent every time, not only
+on change: a push made before the shell's bridge exists is dropped, and the
+shell caches the last value per plugin and replays it into a clock panel that
+mounts later. A DST transition or zone change therefore reaches the clock
+within one interval. The worker logs the offset at INFO when it changes.
+
+The clock renders from `new Date(Date.now() + offset)` read back with the
+`getUTC*` accessors, and formats the date with `timeZone: 'UTC'`, so ICU's
+zone rules never apply. Until the first push it falls back to browser local
+time. Photo capture dates in the `text` and `meta` plugins still go through
+browser local time: they would need the offset in force at the capture time,
+not the current one, and only photos taken after a rule change differ.
 
 ### Wi-Fi plugin network channel
 
@@ -748,8 +781,10 @@ ruff clean, ruff format 163 files, frontend lint 0 errors, both Vite builds):
 - API endpoint tests in `test/api/test_app.py` (7); bootstrapper copy in
   `test/core/services/test_bootstrapper.py` (10).
 
-The frontend has no unit-test runner; its gate is `yarn lint` + `vue-tsc` + both
-Vite builds (same as the main SPA). The **real-Wayland integration test**
+The frontend gate is `yarn lint` + `vue-tsc` + both Vite builds (same as the
+main SPA) plus the vitest suite (`yarn test`). `frontend/src/overlay/clockPlugin.test.ts`
+loads the built-in clock plugin's inline script into happy-dom and drives it
+with `picframe:config` / `picframe:data` messages. The **real-Wayland integration test**
 (spawning a live worker on labwc) remains hardware-blocked — see issue #739
 verification criteria.
 

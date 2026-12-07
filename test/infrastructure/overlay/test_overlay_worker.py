@@ -2,6 +2,8 @@
 
 import json
 import logging
+import time
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
@@ -27,7 +29,11 @@ from picframe.core.renderers.overlay_ipc import (
     SetOpacityCommand,
     ShutdownCommand,
 )
-from picframe.infrastructure.overlay.overlay_worker import OverlayWorker, parse_args
+from picframe.infrastructure.overlay.overlay_worker import (
+    OverlayWorker,
+    local_utc_offset_minutes,
+    parse_args,
+)
 
 
 def make_worker() -> OverlayWorker:
@@ -677,6 +683,132 @@ def test_push_plugin_data_to_shell_noop_without_surface() -> None:
     worker = make_worker()
     worker._web_view = None
     worker._push_plugin_data_to_shell("clock", "extra_text", "x")  # must not raise
+
+
+# --- Clock UTC offset push ---
+
+
+@pytest.mark.parametrize(
+    ("zone", "naive_now", "expected"),
+    [
+        ("UTC", datetime(2026, 12, 7, 14, 0), 0),
+        ("America/Edmonton", datetime(2026, 7, 1, 12, 0), -360),  # MDT
+        ("Asia/Kolkata", datetime(2026, 12, 7, 12, 0), 330),
+        ("Europe/Berlin", datetime(2026, 1, 15, 12, 0), 60),
+        ("Europe/Berlin", datetime(2026, 7, 15, 12, 0), 120),
+    ],
+)
+def test_local_utc_offset_minutes_follows_the_system_zone(
+    monkeypatch: pytest.MonkeyPatch, zone: str, naive_now: datetime, expected: int
+) -> None:
+    """The offset comes from the process time zone (``TZ`` / ``/etc/localtime``)
+    and is re-read on every call, so a zone change needs no restart."""
+    monkeypatch.setenv("TZ", zone)
+    try:
+        assert local_utc_offset_minutes(naive_now) == expected
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_local_utc_offset_minutes_without_argument_uses_now(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TZ", "UTC")
+    try:
+        assert local_utc_offset_minutes() == 0
+    finally:
+        monkeypatch.undo()
+        time.tzset()
+
+
+def test_clock_offset_tick_pushes_offset_to_clock_plugin(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import picframe.infrastructure.overlay.overlay_worker as mod
+
+    monkeypatch.setattr(mod, "local_utc_offset_minutes", lambda: -360)
+    worker = make_worker()
+    pushed: list[tuple[str, str, Any]] = []
+    monkeypatch.setattr(
+        worker, "_push_plugin_data_to_shell", lambda p, k, v: pushed.append((p, k, v))
+    )
+    with caplog.at_level(logging.INFO, logger=mod.logger.name):
+        assert worker._clock_offset_tick() is True
+        assert worker._clock_offset_tick() is True
+    assert pushed == [("clock", "utc_offset_minutes", -360)] * 2
+    # Logged once, when the value first appears, not on every repeat.
+    assert caplog.text.count("Clock UTC offset is now -360 minutes.") == 1
+
+
+def test_clock_offset_tick_survives_an_unreadable_offset(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    import picframe.infrastructure.overlay.overlay_worker as mod
+
+    def fail() -> int:
+        raise OSError("no zone")
+
+    monkeypatch.setattr(mod, "local_utc_offset_minutes", fail)
+    worker = make_worker()
+    pushed: list[Any] = []
+    monkeypatch.setattr(worker, "_push_plugin_data_to_shell", lambda *a: pushed.append(a))
+    assert worker._clock_offset_tick() is True  # keeps the timer alive
+    assert pushed == []
+    assert "Could not read the local UTC offset" in caplog.text
+
+
+def test_install_clock_offset_timer_arms_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    import picframe.infrastructure.overlay.overlay_worker as mod
+
+    fake_glib = MagicMock()
+    fake_glib.timeout_add.return_value = 42
+    monkeypatch.setattr(mod, "GLib", fake_glib)
+    monkeypatch.setattr(mod, "WEBKIT_AVAILABLE", True)
+    worker = make_worker()
+    worker._web_view = MagicMock()
+    worker._loop = MagicMock()
+    worker._install_clock_offset_timer()
+    worker._install_clock_offset_timer()
+    fake_glib.timeout_add.assert_called_once_with(
+        mod.CLOCK_UTC_OFFSET_REFRESH_MS, worker._clock_offset_tick
+    )
+    assert worker._clock_offset_timer_id == 42
+
+    worker._stop_clock_offset_timer()
+    fake_glib.source_remove.assert_called_once_with(42)
+    assert worker._clock_offset_timer_id is None
+
+
+def test_install_clock_offset_timer_noop_headless() -> None:
+    worker = make_worker()
+    worker._install_clock_offset_timer()  # no surface / loop: must not raise
+    assert worker._clock_offset_timer_id is None
+
+
+def test_load_finished_pushes_clock_offset(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A (re)loaded shell gets the offset immediately, not one interval later."""
+    import picframe.infrastructure.overlay.overlay_worker as mod
+
+    monkeypatch.setattr(mod, "GLib", MagicMock())
+    monkeypatch.setattr(mod, "WEBKIT_AVAILABLE", True)
+    monkeypatch.setattr(mod, "_load_event_name", lambda le: le)
+    worker = make_worker()
+    monkeypatch.setattr(worker, "_hide_gtk_cursor", lambda: None)
+    ticks: list[bool] = []
+    monkeypatch.setattr(worker, "_clock_offset_tick", lambda: ticks.append(True) or True)
+    worker._on_load_changed(None, "STARTED")
+    assert ticks == []
+    worker._on_load_changed(None, "FINISHED")
+    assert ticks == [True]
+
+
+def test_shutdown_stops_clock_offset_timer(monkeypatch: pytest.MonkeyPatch) -> None:
+    worker = make_worker()
+    stopped: list[bool] = []
+    monkeypatch.setattr(worker, "_stop_clock_offset_timer", lambda: stopped.append(True))
+    worker._shutdown()
+    assert stopped == [True]
 
 
 def test_handle_set_config_reconciles_clock_file_poller(
@@ -1401,11 +1533,12 @@ def test_build_surface_installs_cursor_controller_when_loop_present(
     motion = fake_gtk.EventControllerMotion.return_value
     motion.connect.assert_called_once_with("motion", worker._on_cursor_motion)
     web_view.add_controller.assert_called_once_with(motion)
-    # Periodic tick started.
-    fake_glib.timeout_add.assert_called_once()
-    delay, cb = fake_glib.timeout_add.call_args.args
-    assert delay == mod._CURSOR_TICK_MS
-    assert cb == worker._cursor_tick
+    # Periodic cursor tick and clock UTC offset push started, nothing else.
+    timers = [call.args for call in fake_glib.timeout_add.call_args_list]
+    assert timers == [
+        (mod._CURSOR_TICK_MS, worker._cursor_tick),
+        (mod.CLOCK_UTC_OFFSET_REFRESH_MS, worker._clock_offset_tick),
+    ]
 
 
 def test_handle_bridge_message_network_request_emits_event(

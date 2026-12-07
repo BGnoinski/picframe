@@ -107,6 +107,14 @@ An analog or digital clock with optional date.
 | `show_seconds` | boolean | `false` | Display a seconds indicator (updates every second). |
 | `show_date` | boolean | `true` | Display the current date below the time. |
 
+The clock follows the frame's system time zone (`timedatectl`). Picframe reads
+the current UTC offset from the system every 30 seconds and passes it to the
+clock, so a daylight saving change or a new time zone shows up within half a
+minute without a restart. The browser engine that draws the overlay has its
+own, older copy of the time zone rules, so the clock does not use them: when a
+region changes its rules (for example Alberta's move to permanent UTC-6 in
+November 2026), a current `tzdata` package is all the clock needs.
+
 ### Weather
 
 Current weather from OpenWeatherMap One Call 3.0. **Requires a network
@@ -366,6 +374,15 @@ Touch overlay** tile dock.
 
 ## Troubleshooting
 
+- **The clock is an hour (or more) off.** The clock shows the frame's system
+  time zone. Check it with `timedatectl`, set it with
+  `sudo timedatectl set-timezone <Area/City>`, and keep the `tzdata` package
+  current (`sudo apt install --only-upgrade tzdata`) so recent rule changes are
+  known. If `timedatectl` shows the right local time but the overlay clock does
+  not, look for "Clock UTC offset is now" in `journalctl -u picframe -b`
+  (logged at INFO when the offset changes): until the first offset arrives
+  after startup the clock uses the browser engine's own zone rules, which can
+  be out of date.
 - **The overlay stops updating: the dock will not hide, a closed panel leaves
   a dark box, or the clock stops.** The overlay is drawing without the GPU and
   has stopped repainting. On Raspberry Pi OS Trixie with Mesa 26.x, GTK 4.18
