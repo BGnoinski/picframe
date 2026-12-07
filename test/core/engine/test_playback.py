@@ -2228,6 +2228,8 @@ def test_engine_trigger_next_media_video_uses_cache_dir(
     config: dict[str, Any],
     tmp_path: Path,
 ) -> None:
+    # These handoff frames are styled for the GTK presenter (matted, blurred).
+    config["video_presenter"] = "gtk"
     mock_video_player = MagicMock()
     cache_dir = tmp_path / "cache"
     engine = PlaybackEngine(
@@ -2739,6 +2741,8 @@ def test_engine_passes_renderer_background_to_video_player(
     mock_renderer: MagicMock,
     config: dict[str, Any],
 ) -> None:
+    # The renderer background styles the GTK video host and its handoff frames.
+    config["video_presenter"] = "gtk"
     mock_video_player = MagicMock()
     engine = PlaybackEngine(
         mock_event_publisher,
@@ -3990,3 +3994,73 @@ def test_engine_caption_who_is_the_sender_from_the_file_name(
         return_value="March 09, 2024",
     ):
         assert engine._generate_text_string(media_item) == expected
+
+
+def _engine_with_presenter(
+    presenter: str,
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> PlaybackEngine:
+    settings = {"viewer.video_presenter": presenter}
+    mock_config_repo = MagicMock()
+    mock_config_repo.get_app_config.side_effect = lambda key, default=None: settings.get(
+        key, default
+    )
+    engine = PlaybackEngine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        config_repository=mock_config_repo,
+        video_player=MagicMock(),
+    )
+    engine._renderer_config = MagicMock(background=(0.2, 0.3, 0.4, 1.0))
+    return engine
+
+
+def test_wayland_presenter_video_stills_are_plain_on_black(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> None:
+    """waylandsink letterboxes on black with no mat, so the pi3d handoff stills
+    must too, or the picture jumps at the start and end of every video."""
+    engine = _engine_with_presenter(
+        "wayland",
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+    )
+
+    assert engine._video_host_background() == (0.0, 0.0, 0.0, 1.0)
+    assert engine._video_matting_config() is None
+    assert engine._video_edge_config() is None
+
+
+def test_gtk_presenter_video_stills_keep_renderer_styling(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> None:
+    engine = _engine_with_presenter(
+        "gtk",
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+    )
+
+    assert engine._video_host_background() == (0.2, 0.3, 0.4, 1.0)
+    assert engine._video_matting_config() is engine._renderer_config
+    assert engine._video_edge_config() is engine._renderer_config

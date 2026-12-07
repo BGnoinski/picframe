@@ -750,16 +750,32 @@ class PlaybackEngine:
             )
         return bool(self._config.get("show_text_on_video", False))
 
+    def _video_presenter_is_wayland(self) -> bool:
+        """Whether videos reach the screen through waylandsink rather than GTK."""
+        if self._config_repository is not None:
+            value = self._config_repository.get_app_config("viewer.video_presenter", "wayland")
+        else:
+            value = self._config.get("video_presenter", "wayland")
+        return str(value) != "gtk"
+
     def _video_host_background(self) -> tuple[float, ...] | None:
         if self._renderer_config is None:
             return None
-        return tuple(self._renderer_config.background)
+        background = tuple(self._renderer_config.background)
+        if self._video_presenter_is_wayland():
+            # waylandsink letterboxes on black. The pi3d first and last frames
+            # bracket the live video, so they must look the same or the picture
+            # visibly jumps at the start and end of every video.
+            return (0.0, 0.0, 0.0, *background[3:])
+        return background
 
     def _video_matting_config(self) -> Any:
-        return self._renderer_config
+        # No mat on the waylandsink path: it shows the bare frame, full size.
+        return None if self._video_presenter_is_wayland() else self._renderer_config
 
     def _video_edge_config(self) -> Any:
-        return self._renderer_config
+        # No blurred edge fill on the waylandsink path: its bars are black.
+        return None if self._video_presenter_is_wayland() else self._renderer_config
 
     def _video_display_origin(self) -> tuple[int, int]:
         x, y, w, h = self._video_display_rect()
