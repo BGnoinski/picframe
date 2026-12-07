@@ -148,14 +148,47 @@ class NmcliNetworkManager(INetworkManager):
             return NetworkStatus(connected=False, wifi_available=wifi_available, hostname=hostname)
         # Prefer reporting Wi-Fi, which is what the user can change here.
         device_type, connection, device = sorted(active, key=lambda item: item[0] != "wifi")[0]
+        ip_address = self._ip_address(device)
+        if device_type == "wifi" and connection:
+            # The profile name is not always the network name (netplan names
+            # it "netplan-wlan0-<SSID>"), so report the profile's SSID.
+            connection = self._wifi_ssid(connection) or connection
         return NetworkStatus(
             connected=True,
             connection=connection or None,
             device_type=device_type,
             wifi_available=wifi_available,
             hostname=hostname,
-            ip_address=self._ip_address(device),
+            ip_address=ip_address,
         )
+
+    def _wifi_ssid(self, connection: str) -> str | None:
+        """
+        Read the SSID of a saved Wi-Fi connection profile.
+
+        Args:
+            connection: The connection profile name, e.g. "netplan-wlan0-Home".
+
+        Returns:
+            str | None: The SSID, or None if nmcli fails or the profile has none.
+        """
+        try:
+            output = self._run(
+                [
+                    "--escape",
+                    "no",
+                    "--get-values",
+                    "802-11-wireless.ssid",
+                    "connection",
+                    "show",
+                    "id",
+                    connection,
+                ]
+            )
+        except NetworkError as e:
+            logger.warning(f"NmcliNetworkManager: Could not read the SSID of {connection}: {e}")
+            return None
+        return output.strip() or None
 
     def _ip_address(self, device: str) -> str | None:
         """
