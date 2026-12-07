@@ -511,7 +511,7 @@ class OverlayConfig(BaseModel):
     visible_plugins: list[str] = Field(default_factory=lambda: ["clock"])
     enabled_input_types: list[str] = Field(default_factory=lambda: ["touch", "mouse", "keyboard"])
     key_bindings: OverlayKeyBindings = Field(default_factory=OverlayKeyBindings)
-    idle_hide_seconds: float = 5.0
+    idle_hide_seconds: float = 15.0
     plugin_config: dict[str, dict[str, Any]] = Field(default_factory=dict)
     plugin_layout: dict[str, PluginLayout] = Field(default_factory=dict)
     content_offset: ContentOffset = Field(default_factory=ContentOffset)

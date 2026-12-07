@@ -178,7 +178,7 @@ def test_default_config_yaml_validates_through_app_config() -> None:
     assert config.overlay.enabled_plugins == ["clock", "meta", "wifi"]
     assert config.overlay.visible_plugins == ["clock"]
     assert config.overlay.enabled_input_types == ["touch", "mouse", "keyboard"]
-    assert config.overlay.idle_hide_seconds == 5.0
+    assert config.overlay.idle_hide_seconds == 15.0
     assert config.overlay.plugin_config == {}
     assert config.overlay.plugin_layout == {}
     # #752: per-edge content offset defaults (8 px on all edges).

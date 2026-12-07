@@ -53,8 +53,10 @@ The full `overlay` config section (all keys below) is also writable directly:
 | `overlay.enabled_plugins` | list of ids | Which plugins are loaded/active. |
 | `overlay.plugin_dir` | path | Directory scanned for plugin sub-directories. |
 
-Any wake event (pointer move, tap, key press, touch) raises the overlay back to
-full opacity; after the idle interval it fades to transparent again. The
+Any wake event (pointer move, tap, key press, touch) brings the dock back; a
+touch on the screen also brings back the expanded panels such as the clock.
+After the idle interval (`overlay.idle_hide_seconds`, 15 seconds by default)
+everything fades to transparent again. The
 overlay is **always on top and always the input surface** — "transparent" does
 not mean "off", so a tap always brings it back.
 

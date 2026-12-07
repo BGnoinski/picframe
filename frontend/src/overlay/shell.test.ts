@@ -389,7 +389,7 @@ describe('OverlayShell — two-step wake-then-navigate (#780)', () => {
   })
 })
 
-describe('OverlayShell — all inputs wake the dock only (#766/#780)', () => {
+describe('OverlayShell - mouse and keyboard wake the dock only, touch wakes everything', () => {
   /** Dock auto-hide class on the overlay root (drives dock visibility). */
   function dockIdle(): boolean {
     return root.classList.contains('pf-root--dock-idle')
@@ -440,13 +440,22 @@ describe('OverlayShell — all inputs wake the dock only (#766/#780)', () => {
     expect(isIdle('b')).toBe(true)
   })
 
-  it('a touch tap on a hidden dock wakes the dock but leaves auto-hidden panels hidden', () => {
+  it('a touch tap on a hidden dock wakes the dock and reveals the auto-hidden panels', () => {
     setupTwoAutoHidePlugins()
 
-    // A touch tap wakes the dock only — panels stay auto-hidden. Touch no
-    // longer does a full wake (#780): it now matches mouse/keyboard.
+    // A touch tap is a deliberate request to see the overlay: dock and panels.
     tap('touch')
     expect(dockIdle()).toBe(false)
+    expect(isIdle('a')).toBe(false)
+    expect(isIdle('b')).toBe(false)
+  })
+
+  it('panels revealed by a touch tap auto-hide again after the idle interval', () => {
+    setupTwoAutoHidePlugins()
+
+    tap('touch')
+    vi.advanceTimersByTime(5000)
+    expect(dockIdle()).toBe(true)
     expect(isIdle('a')).toBe(true)
     expect(isIdle('b')).toBe(true)
   })
@@ -631,5 +640,61 @@ describe('OverlayShell - Wi-Fi plugin network relay', () => {
     post(frameWindow('wifi'), { type: 'picframe:network', request_id: 'r3', request: 'forget' })
     post(frameWindow('wifi'), { type: 'picframe:other', request_id: 'r4', request: 'scan' })
     expect(send).not.toHaveBeenCalled()
+  })
+})
+
+describe('OverlayShell - Wi-Fi panel takes touches and closes on an outside tap', () => {
+  function veil(): HTMLElement {
+    const el = document.getElementById('pf-veil')
+    expect(el).toBeTruthy()
+    return el!
+  }
+
+  function showPlugins(visible: string[]): ReturnType<typeof vi.fn> {
+    const send = vi.fn()
+    window.picframe!.send = send
+    applyConfig({
+      enabled: true,
+      enabled_plugins: ['wifi', 'clock'],
+      visible_plugins: visible,
+      idle_hide_seconds: 0,
+      _plugins: [makePlugin('wifi'), makePlugin('clock')]
+    })
+    send.mockClear()
+    return send
+  }
+
+  it('marks the open wifi panel interactive and flags the root', () => {
+    showPlugins(['wifi', 'clock'])
+    expect(panel('wifi')?.classList.contains('pf-plugin-panel--interactive')).toBe(true)
+    expect(panel('clock')?.classList.contains('pf-plugin-panel--interactive')).toBe(false)
+    expect(root.classList.contains('pf-root--wifi-open')).toBe(true)
+  })
+
+  it('does not flag the root when the wifi panel is closed', () => {
+    showPlugins(['clock'])
+    expect(panel('wifi')).toBeNull()
+    expect(root.classList.contains('pf-root--wifi-open')).toBe(false)
+  })
+
+  it('closes the wifi panel on a veil tap and persists the change', () => {
+    const send = showPlugins(['wifi', 'clock'])
+    veil().dispatchEvent(new Event('pointerdown'))
+    expect(panel('wifi')).toBeNull()
+    expect(panel('clock')).not.toBeNull()
+    expect(root.classList.contains('pf-root--wifi-open')).toBe(false)
+    expect(send).toHaveBeenCalledWith({
+      action: '__set_visible_plugins',
+      plugins: ['clock']
+    })
+  })
+
+  it('leaves other panels alone on a veil tap when wifi is closed', () => {
+    const send = showPlugins(['clock'])
+    veil().dispatchEvent(new Event('pointerdown'))
+    expect(panel('clock')).not.toBeNull()
+    expect(send).not.toHaveBeenCalledWith(
+      expect.objectContaining({ action: '__set_visible_plugins' })
+    )
   })
 })

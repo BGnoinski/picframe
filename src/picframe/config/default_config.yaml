@@ -231,7 +231,7 @@ overlay:
     - p
   # Seconds idle before fading to opacity 0 (wake on any input); photos too.
   # Per-plugin idle_hide_seconds may override this (null = inherit this value).
-  idle_hide_seconds: 5.0
+  idle_hide_seconds: 15.0
   # Per-plugin user config map: { "<plugin_id>": { ... } }. Persisted here, not
   # in the plugin directory; effective config = manifest defaults <- db overrides.
   plugin_config: {}

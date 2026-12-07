@@ -119,6 +119,7 @@ export class OverlayShell {
         // (and refreshes the remote tab) once ConfigService persists + emits
         // `OverlayConfigChangedEvent`.
         setVisiblePlugins(pluginIds)
+        this.syncWifiPanel()
         // #767: reveal the dock only — a plugin toggle must not un-hide or
         // reset the idle timers of unrelated auto-hidden panels. The toggled
         // plugin's panel is already mounted/removed by `render()`, so no panel
@@ -158,12 +159,12 @@ export class OverlayShell {
         if (action !== '__request_config') sendAction(action)
       },
       onHide: this.onHide,
-      onActivity: (_source: InputType) => {
-        // #766/#780: all inputs (mouse, keyboard, touch) are ambient/chrome
-        // activity — wake the dock only, leaving auto-hide panels in their
-        // current state (matching onMouseMove). Panels are revealed solely via
-        // the dock-icon toggle or a media_change trigger, not ambient input.
-        this.wake(true, false)
+      onActivity: (source: InputType) => {
+        // A touch on the frame is a deliberate request to see the overlay, so
+        // it reveals the dock and every expanded panel (e.g. the clock) and
+        // re-arms their idle timers. Mouse and keyboard stay ambient chrome
+        // activity (#766/#780): dock only, auto-hide panels left as they are.
+        this.wake(true, source === 'touch')
       },
       // #780: two-step wake-then-navigate — a bound key's first press on a
       // hidden dock only reveals it (does not skip the photo); the action
@@ -175,6 +176,8 @@ export class OverlayShell {
 
   boot(): void {
     this.router.attach()
+    // A tap outside the open Wi-Fi panel lands on the veil and closes it.
+    this.veil.addEventListener('pointerdown', this.onVeilPointerDown)
     // Reveal the cursor on mouse movement and reset the idle timers in lockstep
     // with the dock, so the cursor shows only while the mouse is active and
     // hides again after the idle interval — mirroring dock auto-hide. Touch and
@@ -219,6 +222,7 @@ export class OverlayShell {
 
   destroy(): void {
     this.root.removeEventListener('pointermove', this.onMouseMove)
+    this.veil.removeEventListener('pointerdown', this.onVeilPointerDown)
     window.removeEventListener('message', this.onPluginMessage)
     this.dock.destroy()
     this.router.detach()
@@ -249,6 +253,7 @@ export class OverlayShell {
     // And the latest per-plugin data (clock extra-text file, #761).
     this.dock.setPluginDataProvider(() => this.pluginData)
     this.dock.applyConfig(config)
+    this.syncWifiPanel()
     // #773 + #775: a config push (Remote toggle, Appearance timing change) must
     // not blanket-reveal auto-hidden sibling panels, and must not flash the
     // dock up on the frame. The dock's `togglePlugin` path already avoided the
@@ -487,6 +492,33 @@ export class OverlayShell {
       ssid: typeof data.ssid === 'string' ? data.ssid : '',
       password: typeof data.password === 'string' ? data.password : ''
     })
+  }
+
+  /**
+   * Plugin panels sit below the veil and ignore input, which suits display
+   * widgets but not the Wi-Fi panel: its network list, keyboard and buttons
+   * must take touches. While that panel is open, mark it interactive and flag
+   * the root so the panel layer is lifted above the veil. Taps outside the
+   * panel still fall through to the veil (see {@link onVeilPointerDown}).
+   * Called after every render path that can mount or remove the panel.
+   */
+  private syncWifiPanel(): void {
+    const panel = this.content.querySelector<HTMLElement>(
+      `#${CSS.escape(PANEL_ID_PREFIX + WIFI_PLUGIN_ID)}`
+    )
+    panel?.classList.add('pf-plugin-panel--interactive')
+    this.root.classList.toggle('pf-root--wifi-open', panel !== null)
+  }
+
+  /**
+   * Close the Wi-Fi panel when a tap lands outside it. The panel is lifted
+   * above the veil while open, so a veil pointerdown is always outside it.
+   * Bound as an arrow-function property so `removeEventListener` in
+   * {@link destroy} can detach the exact same ref.
+   */
+  private readonly onVeilPointerDown = (): void => {
+    if (!this.root.classList.contains('pf-root--wifi-open')) return
+    this.dock.togglePlugin(WIFI_PLUGIN_ID)
   }
 
   /**

@@ -228,6 +228,7 @@
             refreshBtn.disabled = false;
             if (scan.ok) {
               networks = scan.data || [];
+              showConnectedSsid();
               renderList();
             } else {
               networks = [];
@@ -236,6 +237,15 @@
             }
           });
         });
+      }
+
+      // The status reports the saved connection's name, which is not always
+      // the network name (Raspberry Pi Imager names it netplan-wlan0-<ssid>).
+      // The scan marks the network in use, so prefer its SSID when there is one.
+      function showConnectedSsid() {
+        if (!current) return;
+        var inUse = networks.filter(function (network) { return network.in_use; })[0];
+        if (inUse && inUse.ssid) setStatus("Connected to " + inUse.ssid, "ok");
       }
 
       function emptyMessage(text) {
