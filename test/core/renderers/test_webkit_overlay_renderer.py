@@ -34,6 +34,8 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_REBOOT_HOST,
     INPUT_ACTION_RESTART_SERVICE,
     INPUT_ACTION_ROTATE_DISPLAY,
+    INPUT_ACTION_SHOW_IMAGES,
+    INPUT_ACTION_SHOW_VIDEOS,
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
@@ -1630,3 +1632,121 @@ def test_worker_config_omits_display_rotation_without_a_provider(
 ) -> None:
     renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
     assert "display_rotation" not in renderer._worker_config()
+
+
+class _InlineThread:
+    """Runs a thread target at ``start()`` so tests see its effect at once."""
+
+    def __init__(self, target: Any, args: tuple[Any, ...] = (), **_kwargs: Any) -> None:
+        self._target = target
+        self._args = args
+
+    def start(self) -> None:
+        self._target(*self._args)
+
+
+def test_dock_media_action_stores_the_choice_through_frame_settings(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    service = MagicMock()
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+
+    renderer._handle_event(InputEvent(action=INPUT_ACTION_SHOW_VIDEOS))
+
+    service.set_value.assert_called_once_with("media_types", "videos")
+    # No playback command: the change travels as SET_CONFIG from FrameSettings.
+    mock_publisher.publish.assert_not_called()
+
+
+def test_dock_media_action_without_settings_is_logged_and_dropped(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, None)
+
+    with caplog.at_level("WARNING"):
+        renderer._handle_event(InputEvent(action=INPUT_ACTION_SHOW_IMAGES))
+
+    mock_publisher.publish.assert_not_called()
+    assert "settings are not available" in caplog.text
+
+
+def test_dock_media_action_failure_is_logged(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    service = MagicMock()
+    service.set_value.side_effect = RuntimeError("disk full")
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+
+    with caplog.at_level("ERROR"):
+        renderer._apply_media_types("images")
+
+    assert "could not show images" in caplog.text
+
+
+def test_media_type_actions_are_not_playback_commands() -> None:
+    assert _command_for_input_action(INPUT_ACTION_SHOW_IMAGES) is None
+
+
+def test_worker_config_carries_media_types(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.media_types.return_value = "images"
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+
+    assert renderer._worker_config()["media_types"] == "images"
+
+
+def test_worker_config_omits_media_types_without_settings(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, None)
+
+    assert "media_types" not in renderer._worker_config()
+
+
+def _model_config_changed() -> StateEvent:
+    return StateEvent(state=State.CONFIG_CHANGED, payload={"updated_sections": ["model"]})
+
+
+def test_model_config_change_pushes_new_media_types_to_the_dock(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.media_types.return_value = "all"
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+    renderer._worker_config()
+    renderer._running = True
+    sent: list[Any] = []
+    renderer._send_command = sent.append  # type: ignore[method-assign]
+
+    service.media_types.return_value = "videos"
+    renderer._on_state_event(_model_config_changed())
+
+    assert len(sent) == 1
+    assert isinstance(sent[0], SetConfigCommand)
+    assert sent[0].config["media_types"] == "videos"
+    # The playback-state cache is untouched by a config signal.
+    assert renderer._last_playback_state is None
+
+
+def test_model_config_change_without_new_media_types_sends_nothing(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.media_types.return_value = "images"
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+    renderer._worker_config()
+    renderer._running = True
+    sent: list[Any] = []
+    renderer._send_command = sent.append  # type: ignore[method-assign]
+
+    renderer._on_state_event(_model_config_changed())
+    renderer._on_state_event(
+        StateEvent(state=State.CONFIG_CHANGED, payload={"updated_sections": ["viewer"]})
+    )
+
+    assert sent == []

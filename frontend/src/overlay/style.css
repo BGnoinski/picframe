@@ -370,6 +370,12 @@ body {
   outline-offset: 2px;
 }
 
+/* The current choice in a choice menu (the dock's media menu). */
+.pf-danger-item--checked {
+  background: rgba(255, 255, 255, 0.12);
+  font-weight: 600;
+}
+
 .pf-danger-item--severe:hover {
   background: rgba(255, 138, 128, 0.2);
 }

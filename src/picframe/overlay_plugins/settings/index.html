@@ -86,6 +86,11 @@
       </div>
 
       <div class="pf-set__section">
+        <div class="pf-set__label">Show</div>
+        <div class="pf-set__choices pf-set__choices--stack" id="showChoices"></div>
+      </div>
+
+      <div class="pf-set__section">
         <div class="pf-set__label">Picture fit</div>
         <div class="pf-set__choices pf-set__choices--stack" id="fitChoices"></div>
         <div class="pf-set__note" id="fitNote"></div>
@@ -162,6 +167,11 @@
         { value: "blur", label: "Whole picture, blurred edges" },
         { value: "crop", label: "Fill the screen and crop" },
         { value: "mat", label: "Mat frame" }
+      ];
+      var SHOW_CHOICES = [
+        { value: "all", label: "Photos and videos" },
+        { value: "images", label: "Photos only" },
+        { value: "videos", label: "Videos only" }
       ];
       var PROTECTION_TEXT = {
         settings: "On. The web Settings page asks for it.",
@@ -380,6 +390,10 @@
         document.getElementById("slideNote").textContent = preset
           ? ""
           : "Now: every " + durationLabel(settings.slide_seconds) + " (set on the web Settings page).";
+
+        choices(document.getElementById("showChoices"), SHOW_CHOICES, settings.media_types, function (value, label) {
+          change("media_types", value, "Showing: " + label + ".");
+        });
 
         choices(document.getElementById("fitChoices"), FIT_CHOICES, settings.picture_fit, function (value, label) {
           change("picture_fit", value, "Picture fit: " + label + ".");

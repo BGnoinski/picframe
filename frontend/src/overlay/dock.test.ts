@@ -567,3 +567,138 @@ describe('Dock orientation button', () => {
     expect(orientationButton()).toBeNull()
   })
 })
+
+describe('Dock media button', () => {
+  const actions: string[] = []
+  const originalOnAction = callbacks.onAction
+
+  beforeEach(() => {
+    actions.length = 0
+    callbacks.onAction = action => {
+      actions.push(action)
+    }
+  })
+
+  afterEach(() => {
+    callbacks.onAction = originalOnAction
+  })
+
+  function mediaButton(): HTMLButtonElement | null {
+    return dockEl().querySelector<HTMLButtonElement>('[data-dock-role="media_types"]')
+  }
+
+  function menu(): HTMLElement | null {
+    return dockRoot.querySelector<HTMLElement>('#pf-danger-dropdown')
+  }
+
+  function menuItems(): HTMLButtonElement[] {
+    return Array.from(menu()?.querySelectorAll<HTMLButtonElement>('.pf-danger-item') ?? [])
+  }
+
+  it('is hidden when the config carries no media_types', () => {
+    apply()
+    expect(mediaButton()).toBeNull()
+  })
+
+  it('is hidden for an unknown media_types value', () => {
+    apply({ media_types: 'gifs' as never })
+    expect(mediaButton()).toBeNull()
+  })
+
+  it('shows the current choice with an icon and label', () => {
+    apply({ media_types: 'videos' })
+    const btn = mediaButton()!
+    expect(btn.getAttribute('aria-label')).toBe('Showing: Videos only')
+    expect(btn.getAttribute('data-media-types')).toBe('videos')
+    expect(btn.getAttribute('aria-haspopup')).toBe('menu')
+    expect(btn.querySelector('svg')).toBeTruthy()
+  })
+
+  it('uses a different icon for each choice', () => {
+    const icons = (['all', 'images', 'videos'] as const).map(choice => {
+      apply({ media_types: choice })
+      return mediaButton()!.innerHTML
+    })
+    expect(new Set(icons).size).toBe(3)
+  })
+
+  it('sits with the playback controls, right after next', () => {
+    apply({ media_types: 'all' })
+    expect(mediaButton()!.previousElementSibling?.getAttribute('data-dock-role')).toBe('next')
+  })
+
+  it('opens a three-choice menu with the current choice checked and focused', () => {
+    apply({ media_types: 'images' })
+    mediaButton()!.click()
+    const items = menuItems()
+    expect(items.map(item => item.textContent)).toEqual([
+      'Photos and videos',
+      'Photos only',
+      'Videos only'
+    ])
+    expect(items.map(item => item.getAttribute('role'))).toEqual([
+      'menuitemradio',
+      'menuitemradio',
+      'menuitemradio'
+    ])
+    expect(items.map(item => item.getAttribute('aria-checked'))).toEqual(['false', 'true', 'false'])
+    expect(document.activeElement).toBe(items[1])
+    expect(mediaButton()!.getAttribute('aria-expanded')).toBe('true')
+    expect(actions).toEqual([])
+  })
+
+  it('sends the picked choice without a confirm and updates the icon at once', () => {
+    apply({ media_types: 'all' })
+    mediaButton()!.click()
+    menuItems()[2].click()
+    expect(actions).toEqual(['show_videos'])
+    expect(menu()).toBeNull()
+    expect(dockRoot.querySelector('#pf-confirm-modal')).toBeNull()
+    const btn = mediaButton()!
+    expect(btn.getAttribute('aria-label')).toBe('Showing: Videos only')
+    expect(btn.getAttribute('aria-expanded')).toBe('false')
+    expect(document.activeElement).toBe(btn)
+  })
+
+  it('sends nothing when the current choice is picked again', () => {
+    apply({ media_types: 'images' })
+    mediaButton()!.click()
+    menuItems()[1].click()
+    expect(actions).toEqual([])
+    expect(menu()).toBeNull()
+  })
+
+  it('closes its menu on a second tap', () => {
+    apply({ media_types: 'all' })
+    mediaButton()!.click()
+    mediaButton()!.click()
+    expect(menu()).toBeNull()
+    expect(mediaButton()!.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('closes on Escape and returns focus to the button', () => {
+    apply({ media_types: 'all' })
+    mediaButton()!.click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(menu()).toBeNull()
+    expect(document.activeElement).toBe(mediaButton())
+  })
+
+  it('swaps to the system menu when the power button is tapped', () => {
+    apply({ media_types: 'all' })
+    mediaButton()!.click()
+    dockEl().querySelector<HTMLButtonElement>('.pf-dock-danger')!.click()
+    const items = menuItems()
+    expect(items[0].textContent).toBe('Display Off')
+    expect(items[0].getAttribute('role')).toBe('menuitem')
+    expect(items[0].hasAttribute('aria-checked')).toBe(false)
+    expect(mediaButton()!.getAttribute('aria-expanded')).toBe('false')
+    expect(dockEl().querySelector('.pf-dock-danger')!.getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('follows a later config push from elsewhere', () => {
+    apply({ media_types: 'all' })
+    apply({ media_types: 'images' })
+    expect(mediaButton()!.getAttribute('aria-label')).toBe('Showing: Photos only')
+  })
+})

@@ -17,10 +17,12 @@ from picframe.core.events.dto import FileChangeEvent
 from picframe.core.events.interfaces import IEventPublisher
 from picframe.core.models.media import DisplayItem, DisplayLayout, MediaItem, MediaType
 from picframe.core.models.playlist import (
+    MEDIA_TYPES_ALL,
     SHUFFLE_MODE_AGE_WEIGHTED,
     SHUFFLE_MODE_FEWER_REPEATS,
     SHUFFLE_MODE_STANDARD,
     PlaylistCriteria,
+    normalize_media_types,
     normalize_shuffle_mode,
 )
 from picframe.core.repositories.interfaces import IConfigRepository, IMediaRepository
@@ -79,6 +81,9 @@ class PlaylistManager:
         self._run_through_count: int = 0
         self._reshuffle_num: int = 1
         self._portrait_pairs: bool = False
+        # The model.media_types filter used by the latest build ("all",
+        # "images" or "videos").
+        self._media_types: str = MEDIA_TYPES_ALL
         # One-shot latch for startup resume (model.resume_media_id). The latch
         # is consumed on the first playlist build after startup, regardless of
         # shuffle mode or whether media is available. Resume only actually fires
@@ -130,6 +135,11 @@ class PlaylistManager:
             self._display_playlist = self._shuffle_fewer_repeats(self._display_playlist)
 
         if not self._display_playlist:
+            if self._media_types != MEDIA_TYPES_ALL:
+                logger.info(
+                    "No media matches the media type filter (model.media_types=%s).",
+                    self._media_types,
+                )
             logger.warning("No media items found to build playlist.")
             self._current_index = -1
             self._resume_applied = True
@@ -578,6 +588,9 @@ class PlaylistManager:
         shuffle_mode = normalize_shuffle_mode(
             config_value("model.shuffle_mode", SHUFFLE_MODE_STANDARD)
         )
+        self._media_types = normalize_media_types(
+            config_value("model.media_types", MEDIA_TYPES_ALL)
+        )
 
         return PlaylistCriteria(
             pic_dir=str(config_value("model.pic_dir", "~/Pictures")),
@@ -595,6 +608,7 @@ class PlaylistManager:
                 config_value("model.recency_half_life_days", 365.0) or 365.0
             ),
             sample_limit=_config_optional_int(config_value("model.sample_limit", None)),
+            media_types=self._media_types,
         )
 
     def _location_language(self) -> str:

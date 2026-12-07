@@ -87,6 +87,8 @@ def test_snapshot_reports_current_values(settings: FrameSettings) -> None:
         "slide_seconds": 200.0,
         "slide_seconds_choices": list(SLIDE_SECONDS_CHOICES),
         "picture_fit": "blur",
+        "media_types": "all",
+        "media_types_choices": ["all", "images", "videos"],
         "password_set": False,
         "protection": "none",
     }
@@ -109,6 +111,18 @@ def test_snapshot_reports_current_values(settings: FrameSettings) -> None:
             {"overlay": {"plugin_config": {"clock": {"clock_format": "12h"}}}},
         ),
         ("slide_seconds", 30, {"model.time_delay": 30.0}, {"model": {"time_delay": 30.0}}),
+        (
+            "media_types",
+            "videos",
+            {"model.media_types": "videos"},
+            {"model": {"media_types": "videos"}},
+        ),
+        (
+            "media_types",
+            "images",
+            {"model.media_types": "images"},
+            {"model": {"media_types": "images"}},
+        ),
     ],
 )
 def test_set_value_stores_and_publishes_the_change(
@@ -184,6 +198,9 @@ def test_picture_fit_names_the_current_combination(
         ("slide_seconds", float("nan")),
         ("picture_fit", "custom"),
         ("picture_fit", None),
+        ("media_types", "photos"),
+        ("media_types", "IMAGES"),
+        ("media_types", None),
         ("viewer.fit", True),
         ("http.password", "x"),
     ],
@@ -255,3 +272,18 @@ def test_clear_password_turns_protection_off_and_forgets_it(
     assert snapshot["password_set"] is False
     assert snapshot["protection"] == "none"
     assert auth_store.verify_authorization_header(None) is True
+
+
+def test_media_types_reads_the_stored_choice(settings: FrameSettings, config: MemoryConfig) -> None:
+    assert settings.media_types() == "all"
+    config.values["model.media_types"] = "videos"
+    assert settings.media_types() == "videos"
+    config.values["model.media_types"] = "nonsense"
+    assert settings.media_types() == "all"
+
+
+def test_snapshot_defaults_slide_time_to_sixty_seconds(
+    auth_store: BasicAuthStore, publisher: RecordingPublisher
+) -> None:
+    settings = FrameSettings(MemoryConfig({}), auth_store, publisher)
+    assert settings.snapshot()["slide_seconds"] == 60.0

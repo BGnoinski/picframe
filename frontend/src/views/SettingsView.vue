@@ -149,6 +149,7 @@ const serviceRestartViewerKeys = ['use_glx', 'use_sdl2']
 // picture renderer cannot follow a live change of the screen size.
 const serviceRestartViewerValueKeys = ['display_rotation']
 const displayRotationOptions = [0, 90, 180, 270]
+const mediaTypesOptions = ['all', 'images', 'videos'] as const
 const authScopeOptions = computed(() => [
   { value: 'none', label: t('settings.auth.scopeNone') },
   { value: 'settings', label: t('settings.auth.scopeSettings') },
@@ -1519,6 +1520,20 @@ function setBackgroundColor(event: Event) {
               :title="t('settings.domain.playlist')"
               :description="t('settings.domain.playlistDescription')"
             >
+              <FieldRow
+                :label="formatLabel('media_types')"
+                :help="sectionHelp('model', 'media_types')"
+              >
+                <select
+                  v-model="localConfig.model.media_types"
+                  data-testid="settings-media-types"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option v-for="choice in mediaTypesOptions" :key="choice" :value="choice">
+                    {{ t(`settings.mediaTypesOptions.${choice}`) }}
+                  </option>
+                </select>
+              </FieldRow>
               <FieldRow :label="formatLabel('recent_n')" :help="sectionHelp('model', 'recent_n')">
                 <NumberField v-model="localConfig.model.recent_n" :min="0" :step="1" />
               </FieldRow>

@@ -224,6 +224,10 @@
       "type": "select",
       "options": ["random", "fewer_repeats", "age_weighted"]
     },
+    "media_types": {
+      "type": "select",
+      "options": ["all", "images", "videos"]
+    },
     "recency_half_life_days": {
       "type": "float"
     },

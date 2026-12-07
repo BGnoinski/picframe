@@ -242,6 +242,72 @@ def test_invalid_shuffle_mode_falls_back_to_standard(mock_media_repo: Mock) -> N
     assert manager._shuffle_mode == SHUFFLE_MODE_STANDARD
 
 
+def _media_types_config_repo(media_types: Any) -> Mock:
+    config_repo = Mock()
+    config_repo.get_app_config.side_effect = lambda key, default=None: {
+        "model.media_types": media_types,
+        "model.pic_dir": "/pictures",
+    }.get(key, default)
+    config_repo.get_app_config_bool.side_effect = lambda key, default=False: {
+        "model.shuffle": False,
+        "model.portrait_pairs": False,
+    }.get(key, default)
+    return config_repo
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [("images", "images"), ("Videos", "videos"), ("all", "all"), ("bogus", "all"), (None, "all")],
+)
+def test_build_playlist_passes_media_types_to_query(
+    mock_media_repo: Mock, configured: Any, expected: str
+) -> None:
+    mock_media_repo.query_media.return_value = mock_media_repo.get_all_media.return_value
+
+    manager = PlaylistManager(mock_media_repo, _media_types_config_repo(configured))
+    manager.build_playlist()
+
+    criteria = mock_media_repo.query_media.call_args[0][0]
+    assert criteria.media_types == expected
+
+
+def test_empty_media_type_filter_logs_info(
+    mock_media_repo: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    mock_media_repo.query_media.return_value = []
+
+    manager = PlaylistManager(mock_media_repo, _media_types_config_repo("videos"))
+    with caplog.at_level("INFO", logger="picframe.core.services.playlist"):
+        manager.build_playlist()
+
+    assert manager.get_current() is None
+    assert any(
+        record.levelname == "INFO" and "media type filter" in record.getMessage()
+        for record in caplog.records
+    )
+
+
+def test_empty_unfiltered_playlist_does_not_log_media_type_filter(
+    mock_media_repo: Mock, caplog: pytest.LogCaptureFixture
+) -> None:
+    mock_media_repo.query_media.return_value = []
+
+    manager = PlaylistManager(mock_media_repo, _media_types_config_repo("all"))
+    with caplog.at_level("INFO", logger="picframe.core.services.playlist"):
+        manager.build_playlist()
+
+    assert not any("media type filter" in record.getMessage() for record in caplog.records)
+
+
+def test_normalize_media_types() -> None:
+    from picframe.core.models.playlist import normalize_media_types
+
+    assert normalize_media_types(" IMAGES ") == "images"
+    assert normalize_media_types("videos") == "videos"
+    assert normalize_media_types("photos") == "all"
+    assert normalize_media_types(None) == "all"
+
+
 def test_standard_shuffle_keeps_recent_media_before_older_media(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

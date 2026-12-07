@@ -15,6 +15,8 @@
  * sent (#763, #740). `stop` exits picframe via `Command.STOP`.
  * `rotate_display` (the dock's orientation button, also confirmed) switches
  * between portrait and landscape, which restarts Picframe.
+ * `show_all` / `show_images` / `show_videos` come from the dock's media
+ * button and choose which kinds of media the slideshow shows.
  * `__request_config` is the boot handshake. */
 export type InputAction =
   | 'prev'
@@ -26,6 +28,9 @@ export type InputAction =
   | 'shutdown_host'
   | 'stop'
   | 'rotate_display'
+  | 'show_all'
+  | 'show_images'
+  | 'show_videos'
   | '__request_config'
 
 /** Overlay display duration policy. */
@@ -159,10 +164,17 @@ export interface OverlayShellConfig {
   /** Display rotation for the dock's orientation button. Absent or
    * `available: false` hides the button (no rotatable output was found). */
   display_rotation?: DisplayRotationState
+  /** Which kinds of media the slideshow shows (`model.media_types`), for
+   * the dock's media button. Absent hides the button (the frame has no
+   * settings service to store a choice). */
+  media_types?: MediaTypesChoice
   _plugins?: PluginEntry[]
   _ws_port?: number
   _plugin_uri?: string
 }
+
+/** Which kinds of media the slideshow shows. */
+export type MediaTypesChoice = 'all' | 'images' | 'videos'
 
 /** The rotation in effect on the output Picframe drives, from the worker. */
 export interface DisplayRotationState {

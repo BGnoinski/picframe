@@ -12,12 +12,27 @@ SUPPORTED_SHUFFLE_MODES = {
 }
 
 
+#: ``model.media_types`` values: which kinds of media the slideshow shows.
+MEDIA_TYPES_ALL = "all"
+MEDIA_TYPES_IMAGES = "images"
+MEDIA_TYPES_VIDEOS = "videos"
+SUPPORTED_MEDIA_TYPES = (MEDIA_TYPES_ALL, MEDIA_TYPES_IMAGES, MEDIA_TYPES_VIDEOS)
+
+
 def normalize_shuffle_mode(value: object) -> str:
     """Return a supported shuffle mode, falling back to standard."""
     mode = str(value or "").strip().lower()
     if mode in SUPPORTED_SHUFFLE_MODES:
         return mode
     return SHUFFLE_MODE_STANDARD
+
+
+def normalize_media_types(value: object) -> str:
+    """Return a supported ``model.media_types`` value, falling back to all."""
+    choice = str(value or "").strip().lower()
+    if choice in SUPPORTED_MEDIA_TYPES:
+        return choice
+    return MEDIA_TYPES_ALL
 
 
 @dataclass(frozen=True)
@@ -42,3 +57,5 @@ class PlaylistCriteria:
     # forces more frequent reshuffles on large libraries.
     recency_half_life_days: float = 365.0
     sample_limit: int | None = None
+    # Which kinds of media to show: "all", "images" or "videos".
+    media_types: str = MEDIA_TYPES_ALL

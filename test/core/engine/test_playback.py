@@ -1889,6 +1889,167 @@ def test_engine_rebuilds_playlist_and_updates_delay_on_model_config_change(
     mock_playlist_manager.build_playlist.assert_called_once()
 
 
+def _media_types_engine(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+    settings: dict[str, Any],
+) -> PlaybackEngine:
+    config_repo = MagicMock()
+    config_repo.get_app_config.side_effect = lambda key, default=None: settings.get(key, default)
+    engine = PlaybackEngine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        config_repository=config_repo,
+    )
+    engine._state = State.PLAYING
+    engine._renderer_started = True
+    return engine
+
+
+def _shown(media_type: MediaType) -> MediaItem:
+    suffix = "mp4" if media_type == MediaType.VIDEO else "jpg"
+    return MediaItem(
+        id=7,
+        filepath=f"/path/to/shown.{suffix}",
+        media_type=media_type,
+        filename=f"shown.{suffix}",
+        directory_id=1,
+        file_size=1024,
+        last_modified=1234567890.0,
+    )
+
+
+def _model_changed() -> StateEvent:
+    return StateEvent(state=State.CONFIG_CHANGED, payload={"updated_sections": ["model"]})
+
+
+def _next_commands(publisher: MagicMock) -> list[Any]:
+    return [
+        call.args[0]
+        for call in publisher.publish.call_args_list
+        if isinstance(call.args[0], CommandEvent) and call.args[0].command == Command.NEXT
+    ]
+
+
+@pytest.mark.parametrize(
+    ("new_choice", "shown", "advances"),
+    [
+        ("images", MediaType.VIDEO, True),
+        ("images", MediaType.IMAGE, False),
+        ("videos", MediaType.IMAGE, True),
+        ("videos", MediaType.VIDEO, False),
+    ],
+)
+def test_media_type_change_advances_only_when_current_item_is_filtered_out(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+    new_choice: str,
+    shown: MediaType,
+    advances: bool,
+) -> None:
+    settings: dict[str, Any] = {"model.media_types": "all"}
+    engine = _media_types_engine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        settings,
+    )
+    mock_playlist_manager.get_current.return_value = _shown(shown)
+    settings["model.media_types"] = new_choice
+
+    engine._handle_state_event(_model_changed())
+
+    mock_playlist_manager.build_playlist.assert_called_once()
+    assert engine._media_types == new_choice
+    assert len(_next_commands(mock_event_publisher)) == (1 if advances else 0)
+
+
+def test_media_type_change_with_nothing_on_screen_advances(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> None:
+    settings: dict[str, Any] = {"model.media_types": "videos"}
+    engine = _media_types_engine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        settings,
+    )
+    mock_playlist_manager.get_current.return_value = None
+    settings["model.media_types"] = "all"
+
+    engine._handle_state_event(_model_changed())
+
+    assert len(_next_commands(mock_event_publisher)) == 1
+
+
+def test_unrelated_model_change_does_not_advance(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> None:
+    settings: dict[str, Any] = {"model.media_types": "images", "model.time_delay": 30.0}
+    engine = _media_types_engine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        settings,
+    )
+    mock_playlist_manager.get_current.return_value = _shown(MediaType.VIDEO)
+    settings["model.time_delay"] = 45.0
+
+    engine._handle_state_event(_model_changed())
+
+    assert engine._time_delay == 45.0
+    assert _next_commands(mock_event_publisher) == []
+
+
+def test_media_type_change_before_renderer_start_only_records_choice(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+) -> None:
+    settings: dict[str, Any] = {"model.media_types": "all"}
+    engine = _media_types_engine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        settings,
+    )
+    engine._renderer_started = False
+    settings["model.media_types"] = "videos"
+
+    engine._handle_state_event(_model_changed())
+
+    assert engine._media_types == "videos"
+    mock_playlist_manager.build_playlist.assert_not_called()
+    assert _next_commands(mock_event_publisher) == []
+
+
 def test_engine_run_loop_exit(
     mock_event_publisher: MagicMock,
     mock_event_subscriber: MagicMock,

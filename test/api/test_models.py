@@ -1,7 +1,9 @@
 import json
 from pathlib import Path
 
+import pytest
 import yaml
+from pydantic import ValidationError
 
 from picframe.api.models import AppConfig
 
@@ -100,3 +102,28 @@ def test_frontend_config_schema_allows_boolean_mat_images() -> None:
     assert mat_images["type"] == "float"
     assert "boolean" in mat_images["acceptedTypes"]
     assert "float" in mat_images["acceptedTypes"]
+
+
+def test_model_media_types_default_matches_seed_config() -> None:
+    seed_path = Path(__file__).parents[2] / "src" / "picframe" / "config" / "default_config.yaml"
+    seed_model = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["model"]
+
+    assert AppConfig().model.media_types == "all"
+    assert seed_model["media_types"] == "all"
+
+
+def test_model_media_types_accepts_only_known_choices() -> None:
+    for choice in ("all", "images", "videos"):
+        assert AppConfig(model={"media_types": choice}).model.media_types == choice
+    with pytest.raises(ValidationError):
+        AppConfig(model={"media_types": "photos"})
+
+
+def test_frontend_config_schema_lists_media_types() -> None:
+    schema_path = Path(__file__).parents[2] / "frontend" / "src" / "configSchema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    assert schema["model"]["media_types"] == {
+        "type": "select",
+        "options": ["all", "images", "videos"],
+    }

@@ -19,6 +19,11 @@ from typing import Any
 
 from picframe.core.events.dto import Command, CommandEvent
 from picframe.core.events.interfaces import IEventPublisher
+from picframe.core.models.playlist import (
+    MEDIA_TYPES_ALL,
+    SUPPORTED_MEDIA_TYPES,
+    normalize_media_types,
+)
 from picframe.core.repositories.interfaces import IConfigRepository
 from picframe.core.services.basic_auth import BasicAuthStore
 
@@ -29,6 +34,7 @@ SETTING_UPLOAD_AUTH = "upload_auth"
 SETTING_CLOCK_FORMAT = "clock_format"
 SETTING_SLIDE_SECONDS = "slide_seconds"
 SETTING_PICTURE_FIT = "picture_fit"
+SETTING_MEDIA_TYPES = "media_types"
 
 CLOCK_FORMATS = ("12h", "24h")
 # Time each picture stays on screen, offered as touch-friendly presets.
@@ -49,7 +55,7 @@ PICTURE_FITS: dict[str, dict[str, Any]] = {
 }
 
 PASSWORD_MAX_LENGTH = 128
-_DEFAULT_TIME_DELAY = 200.0
+_DEFAULT_TIME_DELAY = 60.0
 _MAT_OFF_WORDS = {"false", "no", "off"}
 
 
@@ -113,6 +119,8 @@ class FrameSettings:
             SETTING_SLIDE_SECONDS: self._slide_seconds(),
             "slide_seconds_choices": list(SLIDE_SECONDS_CHOICES),
             SETTING_PICTURE_FIT: self._picture_fit(),
+            SETTING_MEDIA_TYPES: self.media_types(),
+            "media_types_choices": list(SUPPORTED_MEDIA_TYPES),
             "password_set": auth.enabled and auth.password_set,
             "protection": auth.scope,
         }
@@ -186,7 +194,17 @@ class FrameSettings:
                 {f"viewer.{key}": stored for key, stored in keys.items()},
                 {"viewer": dict(keys)},
             )
+        if setting == SETTING_MEDIA_TYPES:
+            if value not in SUPPORTED_MEDIA_TYPES:
+                raise FrameSettingsError("media_types must be all, images or videos.")
+            return _ConfigChange({"model.media_types": value}, {"model": {"media_types": value}})
         raise FrameSettingsError(f"Unknown setting: {setting!r}")
+
+    def media_types(self) -> str:
+        """Return which kinds of media the slideshow shows: all, images or videos."""
+        return normalize_media_types(
+            self._config.get_app_config("model.media_types", MEDIA_TYPES_ALL)
+        )
 
     @staticmethod
     def _preset_seconds(value: Any) -> float:
