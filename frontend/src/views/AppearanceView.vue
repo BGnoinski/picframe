@@ -21,7 +21,7 @@ const playerStore = usePlayerStore()
 const { config, isLoading: isConfigLoading, error: configError } = storeToRefs(configStore)
 
 const appearance = reactive({
-  time_delay: 200,
+  time_delay: 60,
   fade_time: 10,
   portrait_pairs: false
 })
@@ -49,7 +49,7 @@ const asNumber = (value: unknown, fallback: number) => {
 
 const syncFromConfig = () => {
   const model = config.value?.model || {}
-  appearance.time_delay = asNumber(model.time_delay, 200)
+  appearance.time_delay = asNumber(model.time_delay, 60)
   appearance.fade_time = asNumber(model.fade_time, 10)
   appearance.portrait_pairs = Boolean(model.portrait_pairs)
 }

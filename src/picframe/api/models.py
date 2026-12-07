@@ -316,7 +316,7 @@ class ModelConfig(BaseModel):
     date_to: str = ""
     recent_n: int = 7
     reshuffle_num: int = 1
-    time_delay: float = 200.0
+    time_delay: float = 60.0
     fade_time: float = 10.0
     update_interval: float = 2.0
     shuffle: bool = True

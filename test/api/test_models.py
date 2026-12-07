@@ -35,6 +35,14 @@ def test_viewer_display_schedule_defaults_match_seed_config() -> None:
         assert seed_viewer[key] == viewer[key], key
 
 
+def test_model_time_delay_defaults_to_one_minute_in_model_and_seed() -> None:
+    seed_path = Path(__file__).parents[2] / "src" / "picframe" / "config" / "default_config.yaml"
+    seed_model = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["model"]
+
+    assert AppConfig().model.time_delay == 60.0
+    assert seed_model["time_delay"] == 60.0
+
+
 def test_viewer_defaults_show_whole_picture_with_blurred_edges() -> None:
     config = AppConfig()
 

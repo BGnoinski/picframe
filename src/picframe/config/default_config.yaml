@@ -99,7 +99,7 @@ model:
   recent_n: 7
   reshuffle_num: 1
   # Appearance timing controls, in seconds.
-  time_delay: 200.0
+  time_delay: 60.0
   fade_time: 10.0
   # Media monitor scan interval, in seconds.
   update_interval: 2.0

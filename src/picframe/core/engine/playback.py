@@ -102,7 +102,7 @@ class PlaybackEngine:
         self._playlist_ready = False
         self._renderer_retry_requested = False
         self._state_payload: Any = None
-        self._time_delay = float(config.get("time_delay", 200.0))
+        self._time_delay = float(config.get("time_delay", 60.0))
         self._next_transition_time = 0.0
         self._video_first_frame_timeout = float(config.get("video_first_frame_timeout", 2.0))
         self._video_software_fallback_first_frame_timeout = float(
@@ -860,7 +860,7 @@ class PlaybackEngine:
         if self._config_repository:
             self._time_delay = float(
                 self._config_repository.get_app_config(
-                    "model.time_delay", self._config.get("time_delay", 200.0)
+                    "model.time_delay", self._config.get("time_delay", 60.0)
                 )
             )
             self._config["fade_time"] = float(
@@ -873,7 +873,7 @@ class PlaybackEngine:
                 self._config.get("video_extensions", [".mp4", ".mov", ".mkv", ".avi", ".webm"]),
             )
         else:
-            self._time_delay = float(self._config.get("time_delay", 200.0))
+            self._time_delay = float(self._config.get("time_delay", 60.0))
 
     @staticmethod
     def _as_display_item(item: Any) -> DisplayItem | None:

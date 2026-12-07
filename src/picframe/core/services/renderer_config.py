@@ -84,7 +84,7 @@ def build_renderer_config(
             config_repository.get_app_config("viewer.geo_suppress_list", [])
         ),
         time_fade=float(config_repository.get_app_config("model.fade_time", 2.0)),
-        time_delay=float(config_repository.get_app_config("model.time_delay", 200.0)),
+        time_delay=float(config_repository.get_app_config("model.time_delay", 60.0)),
         show_text_tm=float(config_repository.get_app_config("viewer.show_text_tm", 10.0)),
         font_file=paths.resolve(
             config_repository.get_app_config(

@@ -51,7 +51,7 @@ class AnimationController:
         self._logger = logging.getLogger(__name__)
         self._fps = int(config.get("fps", 20))
         self._fade_time = float(config.get("time_fade", 2.0))
-        self._time_delay = float(config.get("time_delay", 200.0))
+        self._time_delay = float(config.get("time_delay", 60.0))
         self._text_fade_time = 1.0
         self._text_show_time = float(config.get("show_text_tm", 10.0))
         self._kenburns = bool(config.get("kenburns", False))

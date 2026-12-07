@@ -221,7 +221,7 @@ class RendererConfig:
 
     # Animation settings
     time_fade: float = 2.0
-    time_delay: float = 200.0
+    time_delay: float = 60.0
     show_text_tm: float = 10.0
 
     # Font settings

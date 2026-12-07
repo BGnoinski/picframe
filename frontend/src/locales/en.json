@@ -606,7 +606,7 @@
       "date_to": "default=\"\", latest media date to include, YYYY-MM-DD",
       "recent_n": "default=7 (days), when shuffling file change date more recent than this number of days play before the rest",
       "reshuffle_num": "default=1, times through before reshuffling",
-      "time_delay": "default=200.0, time between consecutive slide starts - can be changed by Appearance or MQTT/Home Assistant",
+      "time_delay": "default=60.0, time between consecutive slide starts - can be changed by Appearance or MQTT/Home Assistant",
       "fade_time": "default=10.0, change time during which slides overlap - can be changed by Appearance or MQTT/Home Assistant",
       "update_interval": "default=2.0, time in seconds to wait between two consecutive scans for new files",
       "shuffle": "default=True, shuffle on reloading image files - can be changed by Remote or MQTT/Home Assistant",

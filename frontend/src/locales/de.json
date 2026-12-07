@@ -606,7 +606,7 @@
       "date_to": "default=\"\", spätestes Mediendatum, YYYY-MM-DD",
       "recent_n": "default=7 (days), when shuffling file change date more recent than this number of days play before the rest",
       "reshuffle_num": "default=1, times through before reshuffling",
-      "time_delay": "default=200.0, Zeit zwischen zwei Medienstarts - kann per Darstellung oder MQTT/Home Assistant geändert werden",
+      "time_delay": "default=60.0, Zeit zwischen zwei Medienstarts - kann per Darstellung oder MQTT/Home Assistant geändert werden",
       "fade_time": "default=10.0, Überblendzeit - kann per Darstellung oder MQTT/Home Assistant geändert werden",
       "update_interval": "default=2.0, time in seconds to wait between two consecutive scans for new files",
       "shuffle": "default=True, Zufallswiedergabe - kann per Remote oder MQTT/Home Assistant geändert werden",

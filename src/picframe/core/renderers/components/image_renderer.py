@@ -74,7 +74,7 @@ class ImageRenderer:
             self._fit = False
 
         self._fade_time = float(self._config_value(config, "time_fade", 2.0))
-        self._time_delay = float(self._config_value(config, "time_delay", 200.0))
+        self._time_delay = float(self._config_value(config, "time_delay", 60.0))
         self._fps = int(self._config_value(config, "fps", 20))
         self._image_preparer.update_config(config)
 
