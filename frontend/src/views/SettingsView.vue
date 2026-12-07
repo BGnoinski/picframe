@@ -1367,6 +1367,18 @@ function setBackgroundColor(event: Event) {
                   </option>
                 </select>
               </FieldRow>
+              <FieldRow
+                :label="formatLabel('video_presenter')"
+                :help="sectionHelp('viewer', 'video_presenter')"
+              >
+                <select
+                  v-model="localConfig.viewer.video_presenter"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option value="wayland">wayland</option>
+                  <option value="gtk">gtk</option>
+                </select>
+              </FieldRow>
               <FieldRow :label="formatLabel('use_glx')" :help="sectionHelp('viewer', 'use_glx')">
                 <div class="space-y-2">
                   <ToggleSwitch v-model="localConfig.viewer.use_glx" />
