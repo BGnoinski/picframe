@@ -176,8 +176,9 @@ from a phone's camera.
 It uses the same NetworkManager (`nmcli`) support as Settings > Http > Wi-Fi,
 so the same requirements apply (see the Wi-Fi section of the user manual). The
 panel does not fade while typing. It closes when you tap Close, tap its dock
-icon again, tap anywhere outside it, or leave it untouched for 60 seconds (it
-stays open while a scan or connection is still running). It has no options. Activate it from the **Appearance**
+icon again, tap anywhere outside it, or leave it untouched for 60 seconds. For
+the last 10 seconds it shows a countdown, and any tap on the panel keeps it
+open; it also stays open while a scan or connection is still running. It has no options. Activate it from the **Appearance**
 tab like any other plugin.
 
 ## Managing plugins from the web UI
