@@ -1270,3 +1270,179 @@ def test_network_status_qr_code_omits_default_http_port(
     )
 
     assert result.data["upload_qr"] == qr_matrix("http://10.0.0.5/upload")
+
+
+# --- Private Mesa workaround (GTK gets no EGL config from the system Mesa) ---
+
+
+def test_worker_environment_disables_gtk_vulkan(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    monkeypatch.setattr(wor, "_resolve_layer_shell_so", lambda: None)
+    monkeypatch.delenv("GDK_DISABLE", raising=False)
+    env = renderer._worker_environment()
+    assert env["GDK_DISABLE"] == "vulkan"
+    assert "GBM_BACKENDS_PATH" not in env
+
+
+def test_worker_environment_keeps_an_existing_gdk_disable(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    monkeypatch.setattr(wor, "_resolve_layer_shell_so", lambda: None)
+    monkeypatch.setenv("GDK_DISABLE", "vulkan,dmabuf")
+    assert renderer._worker_environment()["GDK_DISABLE"] == "vulkan,dmabuf"
+
+
+def test_worker_environment_loads_the_private_mesa(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    monkeypatch.setattr(wor, "_resolve_layer_shell_so", lambda: None)
+    monkeypatch.setenv("LD_LIBRARY_PATH", "/opt/other")
+    env = renderer._worker_environment("/usr/local/lib/picframe-mesa")
+    assert env["LD_LIBRARY_PATH"] == "/usr/local/lib/picframe-mesa:/opt/other"
+    assert env["GBM_BACKENDS_PATH"] == "/usr/local/lib/picframe-mesa/gbm"
+
+
+def test_private_mesa_installed_checks_for_libegl_mesa(tmp_path) -> None:
+    assert wor._private_mesa_installed(str(tmp_path)) is False
+    (tmp_path / "libEGL_mesa.so.0").touch()
+    assert wor._private_mesa_installed(str(tmp_path)) is True
+
+
+@pytest.mark.parametrize(
+    ("installed", "system_ok", "expected"),
+    [
+        (False, False, None),
+        (True, False, wor.PRIVATE_MESA_DIR),
+        (True, True, None),
+        (True, None, None),
+    ],
+)
+def test_private_mesa_dir_is_used_only_when_installed_and_needed(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    installed: bool,
+    system_ok: bool | None,
+    expected: str | None,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    monkeypatch.setattr(wor, "_private_mesa_installed", lambda: installed)
+    monkeypatch.setattr(wor, "_system_egl_has_gtk_configs", lambda: system_ok)
+    assert renderer._private_mesa_dir() == expected
+
+
+def test_private_mesa_dir_runs_the_check_once(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    calls: list[int] = []
+    monkeypatch.setattr(wor, "_private_mesa_installed", lambda: True)
+    monkeypatch.setattr(wor, "_system_egl_has_gtk_configs", lambda: calls.append(1) or False)
+    renderer._private_mesa_dir()
+    renderer._private_mesa_dir()
+    assert calls == [1]
+
+
+@pytest.mark.parametrize(
+    ("returncode", "expected"),
+    [(0, True), (1, False), (2, None)],
+)
+def test_system_egl_has_gtk_configs_maps_the_check_exit_code(
+    monkeypatch: pytest.MonkeyPatch, returncode: int, expected: bool | None
+) -> None:
+    result = MagicMock(returncode=returncode, stderr="")
+    run = MagicMock(return_value=result)
+    monkeypatch.setattr(wor.subprocess, "run", run)
+    assert wor._system_egl_has_gtk_configs() is expected
+    assert run.call_args.args[0][1:] == ["-m", "picframe.infrastructure.os.egl_probe"]
+
+
+def test_system_egl_has_gtk_configs_is_unknown_when_the_check_times_out(
+    monkeypatch: pytest.MonkeyPatch, caplog: Any
+) -> None:
+    def timeout(*args: Any, **kwargs: Any) -> Any:
+        raise wor.subprocess.TimeoutExpired(cmd="egl_probe", timeout=10)
+
+    monkeypatch.setattr(wor.subprocess, "run", timeout)
+    assert wor._system_egl_has_gtk_configs() is None
+    assert "Could not run the EGL check" in caplog.text
+
+
+def test_start_worker_retries_with_the_system_mesa_when_the_private_one_fails(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: Any,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    monkeypatch.setattr(wor, "_resolve_layer_shell_so", lambda: None)
+    monkeypatch.setattr(wor, "_private_mesa_installed", lambda: True)
+    monkeypatch.setattr(wor, "_system_egl_has_gtk_configs", lambda: False)
+    envs: list[dict[str, str]] = []
+
+    def spawn(env: dict[str, str]) -> None:
+        envs.append(env)
+        if len(envs) == 1:
+            raise RuntimeError("Overlay worker exited before creating IPC socket (exit code -11).")
+        renderer._running = True
+
+    monkeypatch.setattr(renderer, "_spawn_worker", spawn)
+    monkeypatch.setattr(renderer, "_cleanup", lambda: None)
+
+    renderer._start_worker()
+
+    assert envs[0]["GBM_BACKENDS_PATH"] == f"{wor.PRIVATE_MESA_DIR}/gbm"
+    assert "GBM_BACKENDS_PATH" not in envs[1]
+    assert renderer._running is True
+    assert "retrying with the system Mesa" in caplog.text
+    # The private copy is not tried again on a later respawn.
+    assert renderer._private_mesa_dir() is None
+    mock_publisher.publish.assert_not_called()
+
+
+def test_start_worker_reports_an_error_when_the_system_mesa_also_fails(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    monkeypatch.setattr(wor, "_resolve_layer_shell_so", lambda: None)
+    monkeypatch.setattr(wor, "_private_mesa_installed", lambda: False)
+
+    def spawn(env: dict[str, str]) -> None:
+        raise RuntimeError("no display")
+
+    monkeypatch.setattr(renderer, "_spawn_worker", spawn)
+    monkeypatch.setattr(renderer, "_cleanup", lambda: None)
+
+    renderer._start_worker()
+
+    assert renderer._running is False
+    event = mock_publisher.publish.call_args.args[0]
+    assert "no display" in event.message

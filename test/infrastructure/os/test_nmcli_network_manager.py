@@ -61,6 +61,7 @@ def test_status_prefers_connected_wifi(mock_run: Any) -> None:
             "lo:loopback:connected (externally):lo\n"
         ),
         completed("192.168.1.42/24\n"),
+        completed("Home\n"),
     ]
 
     status = NmcliNetworkManager("/usr/bin/nmcli").status()
@@ -88,6 +89,64 @@ def test_status_prefers_connected_wifi(mock_run: Any) -> None:
         "show",
         "wlan0",
     ]
+    assert mock_run.call_args_list[2].args[0] == [
+        "/usr/bin/nmcli",
+        "--escape",
+        "no",
+        "--get-values",
+        "802-11-wireless.ssid",
+        "connection",
+        "show",
+        "id",
+        "Home",
+    ]
+
+
+@pytest.mark.usefixtures("no_mdns")
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_status_reports_ssid_not_profile_name(mock_run: Any) -> None:
+    mock_run.side_effect = [
+        completed("wlan0:wifi:connected:netplan-wlan0-Home\n"),
+        completed("192.168.1.42/24\n"),
+        completed("Home\n"),
+    ]
+
+    status = NmcliNetworkManager("/usr/bin/nmcli").status()
+
+    assert status.connection == "Home"
+
+
+@pytest.mark.usefixtures("no_mdns")
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_status_falls_back_to_profile_name_when_ssid_lookup_fails(
+    mock_run: Any, caplog: Any
+) -> None:
+    mock_run.side_effect = [
+        completed("wlan0:wifi:connected:netplan-wlan0-Home\n"),
+        completed("192.168.1.42/24\n"),
+        subprocess.CalledProcessError(
+            returncode=10, cmd=["nmcli"], stderr="Error: no such connection profile.\n"
+        ),
+    ]
+
+    status = NmcliNetworkManager("/usr/bin/nmcli").status()
+
+    assert status.connection == "netplan-wlan0-Home"
+    assert "Could not read the SSID of netplan-wlan0-Home" in caplog.text
+
+
+@pytest.mark.usefixtures("no_mdns")
+@patch("picframe.infrastructure.os.nmcli_network_manager.subprocess.run")
+def test_status_does_not_look_up_ssid_for_ethernet(mock_run: Any) -> None:
+    mock_run.side_effect = [
+        completed("eth0:ethernet:connected:Wired connection 1\n"),
+        completed("10.0.0.5/24\n"),
+    ]
+
+    status = NmcliNetworkManager("/usr/bin/nmcli").status()
+
+    assert status.connection == "Wired connection 1"
+    assert mock_run.call_count == 2
 
 
 @pytest.mark.usefixtures("no_mdns")
@@ -110,6 +169,7 @@ def test_status_keeps_connection_when_address_lookup_fails(mock_run: Any, caplog
     mock_run.side_effect = [
         completed("wlan0:wifi:connected:Home\n"),
         subprocess.CalledProcessError(returncode=10, cmd=["nmcli"], stderr="Error: no device\n"),
+        completed("Home\n"),
     ]
 
     status = NmcliNetworkManager("/usr/bin/nmcli").status()
@@ -140,6 +200,7 @@ def test_status_reports_mdns_hostname(mock_run: Any, mock_hostname: Any) -> None
     mock_run.side_effect = [
         completed("wlan0:wifi:connected:Home\n"),
         completed("192.168.1.42/24\n"),
+        completed("Home\n"),
     ]
 
     status = NmcliNetworkManager("/usr/bin/nmcli").status()

@@ -83,6 +83,39 @@ GTK/WebKit; the in-process `WebKitOverlayRenderer` is a thin IPC client (like
   `window.picframe` JS bridge, GTK-free IPC plumbing (`handle_command`/`_serve`)
   that is unit-tested headless. `main()` is the subprocess entry point.
 
+### Worker graphics stack (private Mesa workaround)
+
+GTK 4.18's `gdk_display_create_egl_config` calls `eglChooseConfig` without
+`EGL_RENDERABLE_TYPE`, so EGL applies the spec default `EGL_OPENGL_ES_BIT`
+(OpenGL ES 1). Mesa built without OpenGL ES 1 (Raspberry Pi OS Trixie's Mesa
+26.2; Mesa issue 16934) returns zero configs, GTK falls back to the Cairo
+renderer, and WebKitGTK logs "Disabled hardware acceleration because GTK
+failed to initialize GL". In that software path the overlay stops delivering
+new frames after its first opacity fade, so the dock, closed panels and the
+clock stay frozen on screen while the DOM is correct. GTK fixed the request
+upstream (commit 49b300d8, November 2026), not yet in Trixie.
+
+- The installer (`install_private_mesa` in `docs/user/install_picframe.sh`)
+  downloads the newest `libegl-mesa0`, `mesa-libgallium` and `libgbm1` older
+  than 26 from the apt sources (Debian's 25.0.x), unpacks them into
+  `/usr/local/lib/picframe-mesa` (under `/usr` so WebKit's bubblewrap sandbox
+  can read it), installs their non-Mesa dependencies, and removes the copy
+  again if `ldd` reports a missing library. It does nothing when the system
+  Mesa is older than 26.
+- `WebKitOverlayRenderer._private_mesa_dir()` uses the copy only when it is
+  present **and** `python -m picframe.infrastructure.os.egl_probe` (run in a
+  child process, so libEGL never loads into the pi3d main process) reports
+  that GTK's attribute list matches no config on the Wayland display. The
+  decision is made once per renderer. A fixed system Mesa or GTK therefore
+  switches the workaround off without a reinstall.
+- The worker then gets `LD_LIBRARY_PATH=<dir>` and
+  `GBM_BACKENDS_PATH=<dir>/gbm`; without the latter, the old `libgbm` loads
+  the system's newer `dri_gbm.so` and WebKit crashes creating its view.
+- If the worker does not come up with the copy, `_start_worker` retries once
+  with the system Mesa, logs a warning, and does not use the copy again.
+- Independently, the worker always gets `GDK_DISABLE=vulkan` (unless already
+  set): GTK's Vulkan renderer flickers the transparent overlay on the Pi.
+
 ### Worker socket-connect timeout
 
 After spawning the worker, the renderer waits for the subprocess to create its
@@ -150,10 +183,10 @@ so an `overlay` section absent from the schema would be dropped entirely during
 
 ```yaml
 overlay:
-  enabled: false
+  enabled: true
   backend: webkit
   plugin_dir: ~/.picframe/overlay-plugins
-  enabled_plugins: [clock, meta]
+  enabled_plugins: [clock, meta, wifi]
   visible_plugin: clock          # null = dock only
   display_mode: auto_hide        # persistent | auto_hide
   enabled_input_types: [touch, mouse, keyboard]
@@ -384,7 +417,7 @@ The overlay shell is a **second Vite multi-page build**
 | `env.ts` | Parses `?ws=<port>&plugins=<uri>` from `location.search` |
 | `bridge.ts` | `window.picframe.send`/`applyConfig` JS bridge to the worker |
 | `state-client.ts` | Best-effort `/ws/state` WebSocket + auto-reconnect |
-| `input.ts` | Keyboard routing from configurable `overlay.key_bindings` (prev/next/toggle); Tab/Enter/Space reserved for native focus/activation, Escape fixed to `onHide`; **any key wakes the dock** — bound keys follow a **two-step wake-then-navigate** model (first press on a hidden dock only wakes; the action fires on the next press once visible), reserved keys wake+passthrough, unbound keys wake only; device-class filtering via `enabled_input_types`; pointer wake; idle timer (#777, #780). **All inputs (mouse move/click, keyboard, touch tap, Escape-wake) wake the dock only** — auto-hide panels stay in their current state and appear solely via the dock-icon toggle or a `media_change` trigger (#766, #780) |
+| `input.ts` | Keyboard routing from configurable `overlay.key_bindings` (prev/next/toggle); Tab/Enter/Space reserved for native focus/activation, Escape fixed to `onHide`; **any key wakes the dock** — bound keys follow a **two-step wake-then-navigate** model (first press on a hidden dock only wakes; the action fires on the next press once visible), reserved keys wake+passthrough, unbound keys wake only; device-class filtering via `enabled_input_types`; pointer wake; idle timer (#777, #780). **Mouse move/click, keyboard and Escape-wake wake the dock only; a touch tap also reveals the expanded panels** — auto-hide panels stay in their current state and appear solely via the dock-icon toggle or a `media_change` trigger (#766, #780) |
 | `dock.ts` | Plugin icons + active plugin iframe; `postToActivePlugin()`; plugin iframes carry `tabindex="-1"` (defense-in-depth) **and** a delegated Tab-wrap focus trap on `#pf-dock` (Tab on the last `.pf-dock-icon` wraps to the first, Shift+Tab on the first wraps to the last; middle buttons move natively) keeps focus inside the dock so Tab can't escape into an iframe or out of the overlay window; the trap is guarded by `dangerOpen` so Tab flows natively from the trigger into an open danger menu; `render()` snapshots + restores the focused dock button across its `replaceChildren` rebuild; the danger dropdown is a self-contained focus scope (open focuses the first item, Tab/Arrows trapped within, Escape closes + refocuses the trigger), mirroring the confirm modal (#777, #780) |
 | `shell.ts` | Orchestrator: DOM veil/content/dock, idle-hide fade, config apply, media forwarding; `onHide` toggles the dock via `pf-root--dock-idle` (Escape wake-when-hidden, dismiss-when-shown, dropdown-first) (#780) |
 | `main.ts`, `style.css` | Bootstrap + transparent styling |
@@ -406,16 +439,19 @@ event. This lets the overlay be developed/tested with mouse + keyboard on
 hardware with no touchscreen, then work identically once a touchscreen is
 connected.
 
-**Wake model (#766, #780):** every ambient input — mouse move, mouse click,
-keyboard key, touch tap, and Escape-wake — calls `wake(true, false)`: it
-reveals and re-arms the **dock only** (navigation chrome), leaving auto-hide
-plugin panels in their current state (faded stays faded, a running countdown
-keeps counting down). Content panels appear solely via the dock-icon toggle
-(`togglePlugin`) or a `media_change` trigger (`scheduleMediaWake`, which calls
-`wake(false)` to reveal panels without the dock). A full `wake()` (dock +
-panels) now runs only on boot (`applyConfig`), `media_change`, and dock-action
-wakes (transport buttons / danger-menu confirm). Touch and keyboard are no
-longer special-cased as "intentional" full-wake inputs.
+**Wake model (#766, #780):** a touch tap on the veil is a deliberate request
+to see the overlay, so it calls `wake(true, true)`: the dock and every expanded
+plugin panel (for example the clock) are revealed and their idle timers
+re-armed, and everything fades again after the idle interval. Ambient input
+(mouse move, mouse click, keyboard key, and Escape-wake) calls
+`wake(true, false)`: it reveals and re-arms the **dock only** (navigation
+chrome), leaving auto-hide plugin panels in their current state (faded stays
+faded, a running countdown keeps counting down). Panels also appear via the
+dock-icon toggle (`togglePlugin`) or a `media_change` trigger
+(`scheduleMediaWake`, which calls `wake(false)` to reveal panels without the
+dock). A full `wake()` (dock + panels) also runs on boot (`applyConfig`),
+`media_change`, and dock-action wakes (transport buttons / danger-menu
+confirm).
 
 ## 10. Video + overlay stacking (Z-order & opacity)
 

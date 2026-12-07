@@ -173,12 +173,12 @@ def test_default_config_yaml_validates_through_app_config() -> None:
     default_yaml = pkg_dir / "config" / "default_config.yaml"
     raw = yaml.safe_load(default_yaml.read_text())
     config = AppConfig(**raw)
-    assert config.overlay.enabled is False
+    assert config.overlay.enabled is True
     assert config.overlay.backend == "webkit"
-    assert config.overlay.enabled_plugins == ["clock", "meta"]
+    assert config.overlay.enabled_plugins == ["clock", "meta", "wifi"]
     assert config.overlay.visible_plugins == ["clock"]
     assert config.overlay.enabled_input_types == ["touch", "mouse", "keyboard"]
-    assert config.overlay.idle_hide_seconds == 5.0
+    assert config.overlay.idle_hide_seconds == 15.0
     assert config.overlay.plugin_config == {}
     assert config.overlay.plugin_layout == {}
     # #752: per-edge content offset defaults (8 px on all edges).

@@ -28,6 +28,9 @@
     button.pf-wifi__primary { background: var(--accent); color: #0f172a; font-weight: 700; }
     .pf-wifi__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
     .pf-wifi__title { font-size: 40px; font-weight: 700; }
+    .pf-wifi__header-actions { display: flex; gap: 12px; }
+    .pf-wifi__closing { flex: 1; text-align: right; color: var(--muted); font-size: 22px; line-height: 1.25; }
+    .pf-wifi__closing[hidden] { display: none; }
     .pf-wifi__status { margin-top: 12px; color: var(--muted); min-height: 36px; }
     .pf-wifi__status--ok { color: var(--ok); }
     .pf-wifi__status--error { color: var(--danger); }
@@ -72,7 +75,11 @@
 <body>
   <div class="pf-wifi__header">
     <div class="pf-wifi__title">Wi-Fi</div>
-    <button type="button" id="refresh">Refresh</button>
+    <div class="pf-wifi__closing" id="closing" hidden></div>
+    <div class="pf-wifi__header-actions">
+      <button type="button" id="refresh">Refresh</button>
+      <button type="button" id="close">Close</button>
+    </div>
   </div>
   <div class="pf-wifi__status" id="status">Checking connection...</div>
   <div class="pf-wifi__upload">
@@ -108,6 +115,11 @@
       // plugin. Answers arrive as { type: "picframe:data", key: "network" }.
       var QR_SIZE = 220;
       var REQUEST_TIMEOUT_MS = 70000;
+      // The panel closes itself after this long without a touch or key press,
+      // so a panel left open does not cover the photos.
+      var IDLE_CLOSE_MS = 60000;
+      // A countdown shows for this last stretch so the close is not a surprise.
+      var CLOSE_WARNING_MS = 10000;
       var MAX_PASSWORD = 63;
       var LETTERS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
       var SYMBOLS = ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|`~"];
@@ -149,6 +161,52 @@
         var message = { type: "picframe:network", request_id: id, request: name };
         Object.keys(extra || {}).forEach(function (k) { message[k] = extra[k]; });
         window.parent.postMessage(message, "*");
+      }
+
+      // Asks the overlay shell to close this panel (it only honors the request
+      // from this plugin).
+      function closePanel() {
+        window.parent.postMessage({ type: "picframe:close" }, "*");
+      }
+
+      var closingEl = document.getElementById("closing");
+      var idleTimer = null;
+      var countdownTimer = null;
+      var closeAt = 0;
+
+      function stopCountdown() {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+        closingEl.hidden = true;
+      }
+
+      function showCountdown() {
+        var left = closeAt - Date.now();
+        if (left <= 0) {
+          stopCountdown();
+          closePanel();
+          return;
+        }
+        closingEl.innerHTML = "";
+        closingEl.appendChild(document.createTextNode("Closing in " + Math.ceil(left / 1000) + "s"));
+        closingEl.appendChild(document.createElement("br"));
+        closingEl.appendChild(document.createTextNode("Tap to keep open"));
+        closingEl.hidden = false;
+      }
+
+      function armIdleClose() {
+        clearTimeout(idleTimer);
+        stopCountdown();
+        closeAt = Date.now() + IDLE_CLOSE_MS;
+        idleTimer = setTimeout(function () {
+          // Never close in the middle of a scan or a connection attempt.
+          if (busy) {
+            armIdleClose();
+            return;
+          }
+          showCountdown();
+          countdownTimer = setInterval(showCountdown, 250);
+        }, IDLE_CLOSE_MS - CLOSE_WARNING_MS);
       }
 
       function setStatus(text, tone) {
@@ -408,6 +466,10 @@
       revealBtn.addEventListener("click", function () { revealed = !revealed; renderPassword(); });
       connectBtn.addEventListener("click", connect);
       refreshBtn.addEventListener("click", refresh);
+      document.getElementById("close").addEventListener("click", closePanel);
+      // Any touch, click or key press inside the panel restarts the countdown.
+      document.addEventListener("pointerdown", armIdleClose, true);
+      document.addEventListener("keydown", armIdleClose, true);
       document.getElementById("cancel").addEventListener("click", function () {
         if (busy) return;
         password = "";
@@ -426,6 +488,7 @@
         }
       });
 
+      armIdleClose();
       refresh();
     })();
   </script>

@@ -5,15 +5,17 @@ videos, driven by **WebKitGTK** and a small **plugin system**. The overlay lets
 you control playback with touch, mouse, or keyboard, and display widgets such
 as a clock, weather, or the current photo's metadata and GPS map.
 
-This is a frame-local feature (issue #739). The overlay is **off by default**
-and is only relevant on a Raspberry Pi / Wayland display session. It degrades
+This is a frame-local feature (issue #739). The overlay is **on by default**,
+with the Clock, Photo Info and Wi-Fi plugins active, so a frame that has no
+network yet can join one from its touchscreen. It is only relevant on a
+Raspberry Pi / Wayland display session. It degrades
 gracefully: if WebKitGTK is not installed, picframe runs unchanged without the
 overlay.
 
-## Enabling the overlay
+## Enabling or disabling the overlay
 
 1. Open the web UI (the SPA served by picframe).
-2. Go to **Settings → Touch Overlay → Enable touch overlay**, turn it on, and save.
+2. Go to **Settings → Touch Overlay → Enable touch overlay**, turn it on or off, and save.
    (Or set `overlay.enabled: true` and run `picframe init`, or write
    `overlay.enabled: 1` to the config database.)
 3. Make sure the built-in plugins are present in `~/.picframe/overlay-plugins/`
@@ -51,8 +53,10 @@ The full `overlay` config section (all keys below) is also writable directly:
 | `overlay.enabled_plugins` | list of ids | Which plugins are loaded/active. |
 | `overlay.plugin_dir` | path | Directory scanned for plugin sub-directories. |
 
-Any wake event (pointer move, tap, key press, touch) raises the overlay back to
-full opacity; after the idle interval it fades to transparent again. The
+Any wake event (pointer move, tap, key press, touch) brings the dock back; a
+touch on the screen also brings back the expanded panels such as the clock.
+After the idle interval (`overlay.idle_hide_seconds`, 15 seconds by default)
+everything fades to transparent again. The
 overlay is **always on top and always the input surface** — "transparent" does
 not mean "off", so a tap always brings it back.
 
@@ -171,8 +175,10 @@ from a phone's camera.
 
 It uses the same NetworkManager (`nmcli`) support as Settings > Http > Wi-Fi,
 so the same requirements apply (see the Wi-Fi section of the user manual). The
-panel is shown persistently until its dock icon is tapped again, so it does
-not fade while typing. It has no options. Activate it from the **Appearance**
+panel does not fade while typing. It closes when you tap Close, tap its dock
+icon again, tap anywhere outside it, or leave it untouched for 60 seconds. For
+the last 10 seconds it shows a countdown, and any tap on the panel keeps it
+open; it also stays open while a scan or connection is still running. It has no options. Activate it from the **Appearance**
 tab like any other plugin.
 
 ## Managing plugins from the web UI
@@ -360,6 +366,35 @@ Touch overlay** tile dock.
 
 ## Troubleshooting
 
+- **The overlay stops updating: the dock will not hide, a closed panel leaves
+  a dark box, or the clock stops.** The overlay is drawing without the GPU and
+  has stopped repainting. On Raspberry Pi OS Trixie with Mesa 26.x, GTK 4.18
+  cannot get a graphics config from Mesa (that Mesa build has no OpenGL ES 1,
+  and GTK's request falls back to it; Mesa issue 16934), so GTK and WebKitGTK
+  draw in software, and that path stops repainting after a fade. The installer
+  works around it by putting a copy of Debian's older Mesa in
+  `/usr/local/lib/picframe-mesa`; Picframe loads it for the overlay only, and
+  only when a startup check shows the system Mesa is affected, so it stops
+  using it by itself once a fixed Mesa or GTK is installed. Check the log:
+
+  ```bash
+  journalctl -u picframe -b | grep -i -E "private Mesa|hardware acceleration"
+  ```
+
+  "uses the private Mesa" means the workaround is active. "Disabled hardware
+  acceleration because GTK failed to initialize GL" means the overlay is in
+  software mode: re-run the installer to add the Mesa copy. If the overlay
+  fails to start with the copy, Picframe retries once with the system Mesa and
+  logs a warning. To remove the workaround, delete the directory and restart:
+
+  ```bash
+  sudo rm -rf /usr/local/lib/picframe-mesa
+  sudo systemctl restart picframe.service
+  ```
+
+  Picframe also turns off GTK's Vulkan renderer for the overlay
+  (`GDK_DISABLE=vulkan`), because it makes the transparent overlay flicker on
+  the Raspberry Pi; set `GDK_DISABLE` in the service environment to override.
 - **Overlay does not appear.** Ensure `overlay.enabled` is on and WebKitGTK is
   installed. The installer installs the WebKitGTK packages by default
   (`gir1.2-webkit-6.0`, `gir1.2-gtk4layershell-1.0`, and

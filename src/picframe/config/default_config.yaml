@@ -214,9 +214,9 @@ hardware_inputs:
 overlay:
   # WebKitGTK touch overlay + plugin system (#739). The overlay runs in its own
   # process (overlay_worker.py) mirroring the gst_worker.py pattern, so the main
-  # process stays GTK/WebKit-free. Disabled by default; degrades gracefully when
-  # WebKitGTK is absent.
-  enabled: false
+  # process stays GTK/WebKit-free. Enabled by default so the on-frame Wi-Fi panel
+  # is reachable on first boot; degrades gracefully when WebKitGTK is absent.
+  enabled: true
   # Overlay backend. "webkit" is the transparent Wayland surface (primary).
   backend: webkit
   # Directory scanned for plugin sub-directories (each with a plugin.json).
@@ -225,6 +225,7 @@ overlay:
   enabled_plugins:
   - clock
   - meta
+  - wifi
   # Which plugins are currently expanded on screen (multi-widget, #752). A list
   # so several widgets can show at once; an empty list = dock only.
   visible_plugins:
@@ -253,7 +254,7 @@ overlay:
     - p
   # Seconds idle before fading to opacity 0 (wake on any input); photos too.
   # Per-plugin idle_hide_seconds may override this (null = inherit this value).
-  idle_hide_seconds: 5.0
+  idle_hide_seconds: 15.0
   # Per-plugin user config map: { "<plugin_id>": { ... } }. Persisted here, not
   # in the plugin directory; effective config = manifest defaults <- db overrides.
   plugin_config: {}
