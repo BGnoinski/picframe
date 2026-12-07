@@ -716,8 +716,10 @@ Media ingest moves new files into the library without copying them into
 The **Upload** page in the web control plane (`/upload`) sends photos and
 videos straight from a phone or computer browser. On phones the file picker
 opens the camera roll. Uploads are saved into `model.ingest_dir` and the page
-then shows each file's state: waiting, processing, paused while the CPU is
-hot, done, or failed with the reason. A batch is only queued once every file
+then lists the files still in progress: processing first, then paused (the
+line under the name says why: the CPU is hot, or a video is playing), then
+waiting, then any that failed, with the reason. Finished files are not listed
+one by one; a single line counts how many have been added to the frame. A batch is only queued once every file
 in it has been saved, so a failed upload can simply be tried again. File names
 longer than 200 bytes or containing control characters are rejected; rename
 the file and upload it again. The page and its endpoints

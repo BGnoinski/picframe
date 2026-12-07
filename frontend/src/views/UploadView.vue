@@ -8,14 +8,7 @@ import PageHeader from '../components/ui/PageHeader.vue'
 import Panel from '../components/ui/Panel.vue'
 import StatusBanner from '../components/ui/StatusBanner.vue'
 import { getApiErrorMessage } from '../utils/errors'
-
-type IngestState = 'queued' | 'processing' | 'paused' | 'done' | 'failed'
-
-interface IngestJob {
-  filename: string
-  state: IngestState
-  message: string
-}
+import { summarizeIngestJobs, type IngestJob, type IngestState } from '../utils/ingest-jobs'
 
 const { t } = useI18n()
 const apiBase = import.meta.env.DEV ? `http://${window.location.hostname}:9000/api` : '/api'
@@ -39,7 +32,9 @@ const stateClasses: Record<IngestState, string> = {
   failed: 'bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-200'
 }
 
-const sortedJobs = computed(() => [...jobs.value].reverse())
+// Finished uploads collapse to a count; only work still to do (and failures)
+// is listed, so a large batch does not bury the few files still in progress.
+const jobSummary = computed(() => summarizeIngestJobs(jobs.value))
 
 async function loadJobs() {
   try {
@@ -166,10 +161,13 @@ onBeforeUnmount(() => {
       <h2 class="mb-3 text-base font-semibold text-gray-900 dark:text-gray-100">
         {{ t('upload.jobsTitle') }}
       </h2>
-      <EmptyState v-if="sortedJobs.length === 0" :title="t('upload.empty')" />
+      <p v-if="jobSummary.doneCount > 0" class="mb-3 text-sm text-gray-600 dark:text-gray-300">
+        {{ t('upload.doneSummary', { count: jobSummary.doneCount }) }}
+      </p>
+      <EmptyState v-if="jobSummary.visible.length === 0" :title="t('upload.empty')" />
       <ul v-else class="divide-y divide-gray-200 dark:divide-gray-700">
         <li
-          v-for="job in sortedJobs"
+          v-for="job in jobSummary.visible"
           :key="job.filename"
           class="flex items-start justify-between gap-3 py-3"
         >

@@ -175,14 +175,15 @@
     "uploaded": "{count} Dateien hochgeladen. Sie erscheinen nach der Verarbeitung in der Diashow.",
     "failed": "Hochladen fehlgeschlagen.",
     "hint": "Videos werden bei Bedarf im Hintergrund umgewandelt. Das kann einige Minuten dauern.",
-    "jobsTitle": "Letzte Uploads",
-    "empty": "Noch keine Uploads.",
+    "jobsTitle": "Laufende Uploads",
+    "empty": "Nichts in Arbeit. Alle Uploads sind im Bilderrahmen.",
+    "doneSummary": "{count} fertig verarbeitet",
     "authRequired": "Zum Hochladen wird das Passwort der Weboberfläche benötigt. Einmal anmelden, dann merkt sich der Browser die Anmeldung.",
     "authenticate": "Anmelden",
     "states": {
       "queued": "Wartet",
       "processing": "In Arbeit",
-      "paused": "Pausiert (CPU warm)",
+      "paused": "Pausiert",
       "done": "Fertig",
       "failed": "Fehlgeschlagen"
     }
