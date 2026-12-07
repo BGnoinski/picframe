@@ -318,6 +318,7 @@ def test_play_video(
     assert "file:///path/to/video.mp4" in play_dict["uri"]
     assert play_dict["max_software_decode_resolution"] == "1280x720"
     assert play_dict["fit_display"] is False
+    assert play_dict["video_presenter"] == "wayland"
     assert play_dict["host_background"] is None
 
 
@@ -741,3 +742,24 @@ def test_handle_video_diagnostics_event_publishes_domain_event(
     assert published_event.hardware_limit == "1920x1080@60"
     assert published_event.software_limit == "1280x720"
     assert published_event.decision == "hardware_direct"
+
+
+@patch("picframe.core.renderers.gst_video_renderer.subprocess.Popen")
+@patch("picframe.core.renderers.gst_video_renderer.Client")
+@patch("picframe.core.renderers.gst_video_renderer.os.path.exists", return_value=True)
+def test_set_video_presenter_updates_future_play_commands(
+    mock_exists: MagicMock,
+    mock_client: MagicMock,
+    mock_popen: MagicMock,
+    mock_publisher: MagicMock,
+    media_item: MediaItem,
+) -> None:
+    mock_conn = MagicMock()
+    mock_client.return_value = mock_conn
+
+    renderer = GstVideoRenderer(mock_publisher)
+    renderer.set_video_presenter("gtk")
+    renderer.play(media_item)
+
+    play_json = mock_conn.send.call_args_list[1][0][0]
+    assert json.loads(play_json)["video_presenter"] == "gtk"

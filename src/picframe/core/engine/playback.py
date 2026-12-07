@@ -526,16 +526,20 @@ class PlaybackEngine:
         if self._config_repository is None or self._video_player is None:
             return
         setter = getattr(self._video_player, "set_max_software_decode_resolution", None)
-        if setter is None:
-            return
-        setter(
-            str(
-                self._config_repository.get_app_config(
-                    "viewer.max_software_decode_resolution",
-                    "1280x720",
+        if setter is not None:
+            setter(
+                str(
+                    self._config_repository.get_app_config(
+                        "viewer.max_software_decode_resolution",
+                        "1280x720",
+                    )
                 )
             )
-        )
+        presenter_setter = getattr(self._video_player, "set_video_presenter", None)
+        if presenter_setter is not None:
+            presenter_setter(
+                str(self._config_repository.get_app_config("viewer.video_presenter", "wayland"))
+            )
 
     def _handle_renderer_config_event(self, event: RendererConfigUpdatedEvent) -> None:
         """Record renderer config updates; main loop performs renderer work."""

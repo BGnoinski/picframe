@@ -56,9 +56,11 @@ class GstVideoRenderer(IVideoPlayer):
         self,
         event_publisher: IEventPublisher,
         max_software_decode_resolution: str = "1280x720",
+        video_presenter: str = "wayland",
     ):
         self._publisher = event_publisher
         self._max_software_decode_resolution = max_software_decode_resolution
+        self._video_presenter = video_presenter
         self._current_media: MediaItem | None = None
         self._geometry: tuple[int, int, int, int] = (0, 0, 0, 0)
         self._fit_display = False
@@ -372,6 +374,7 @@ class GstVideoRenderer(IVideoPlayer):
                 host_backdrop_path=host_backdrop_path,
                 host_backdrop_rect=host_backdrop_rect,
                 content_fit=content_fit,
+                video_presenter=self._video_presenter,
             )
         )
         logger.info(f"Sent play command for: {media_item.filepath} at ({x},{y}) {w}x{h}")
@@ -408,6 +411,11 @@ class GstVideoRenderer(IVideoPlayer):
         """Update the software decode ceiling for future play commands."""
         self._max_software_decode_resolution = value
         logger.info("Updated GStreamer software decode ceiling to %s.", value)
+
+    def set_video_presenter(self, value: str) -> None:
+        """Choose how future videos reach the screen: "wayland" or "gtk"."""
+        self._video_presenter = value
+        logger.info("Updated video presenter to %s.", value)
 
     def _cleanup(self) -> None:
         """Clean up resources."""

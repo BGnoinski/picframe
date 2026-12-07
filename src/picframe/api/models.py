@@ -264,6 +264,7 @@ class ViewerConfig(BaseModel):
     video_fit_display: bool = False
     show_text_on_video: bool = False
     max_software_decode_resolution: str = "1280x720"
+    video_presenter: Literal["wayland", "gtk"] = "wayland"
     kenburns: bool = False
     display_x: int = 0
     display_y: int = 0

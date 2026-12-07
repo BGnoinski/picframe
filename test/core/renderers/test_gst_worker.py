@@ -2,6 +2,8 @@ import json
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
+import pytest
+
 from picframe.core.renderers import gst_worker
 from picframe.core.renderers.gst_worker import (
     GTK_PRESENTATION_UNAVAILABLE_CODE,
@@ -31,6 +33,15 @@ if not gst_worker.GST_AVAILABLE:
         SECOND=1000000000,
         parse_launch=MagicMock(),
     )
+
+
+@pytest.fixture(autouse=True)
+def no_wayland_session(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Default to a non-Wayland session so GTK-path tests do not pick waylandsink.
+
+    Tests of the waylandsink presenter set WAYLAND_DISPLAY themselves.
+    """
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
 
 
 class FakeGstError:
@@ -1355,6 +1366,7 @@ def test_not_negotiated_error_retries_once_with_software_decoders() -> None:
         host_backdrop_path=None,
         host_backdrop_rect=None,
         content_fit=None,
+        video_presenter=None,
     )
     sent_event = json.loads(worker.conn.send.call_args[0][0])
     assert sent_event["type"] == "warning"
@@ -1421,6 +1433,7 @@ def test_hardware_direct_error_retries_compatible_pipeline_first() -> None:
         host_backdrop_path=None,
         host_backdrop_rect=None,
         content_fit=None,
+        video_presenter=None,
     )
 
 
@@ -1466,3 +1479,325 @@ def test_second_not_negotiated_error_is_forwarded() -> None:
     assert sent_event["type"] == "error"
     assert sent_event["details"] == "Internal data stream error."
     worker._handle_stop.assert_called_once()
+
+
+# --- waylandsink presenter ---
+
+
+def wayland_session(monkeypatch: pytest.MonkeyPatch, *, waylandsink: bool = True) -> None:
+    monkeypatch.setenv("WAYLAND_DISPLAY", "wayland-0")
+    monkeypatch.setattr(
+        gst_worker,
+        "find_best_element",
+        lambda names: "waylandsink" if waylandsink and "waylandsink" in names else None,
+    )
+
+
+def hardware_decision(*args, **kwargs) -> PlaybackDecision:
+    return PlaybackDecision(
+        pipeline_variant=PIPELINE_HARDWARE_PLAYBIN,
+        force_software_decoders=False,
+        decision="hardware_playbin",
+    )
+
+
+def wayland_worker(monkeypatch: pytest.MonkeyPatch) -> GstWorker:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    monkeypatch.setattr(worker, "_select_sink_name", lambda: "waylandsink")
+    monkeypatch.setattr(worker, "_connect_pipeline_telemetry_hooks", lambda: None)
+    monkeypatch.setattr(worker, "_send_video_diagnostics", MagicMock())
+    return worker
+
+
+def test_use_wayland_presenter_by_default_in_a_wayland_session(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+
+    assert worker._use_wayland_presenter(None) is True
+    assert worker._use_wayland_presenter("wayland") is True
+
+
+def test_use_wayland_presenter_honours_gtk_setting(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+
+    assert worker._use_wayland_presenter("gtk") is False
+
+
+def test_use_wayland_presenter_needs_a_wayland_session(monkeypatch) -> None:
+    monkeypatch.setattr(gst_worker, "find_best_element", lambda names: "waylandsink")
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+
+    assert worker._use_wayland_presenter("wayland") is False
+
+
+def test_use_wayland_presenter_needs_waylandsink(monkeypatch) -> None:
+    wayland_session(monkeypatch, waylandsink=False)
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+
+    assert worker._use_wayland_presenter("wayland") is False
+
+
+def test_start_pipeline_uses_waylandsink_playbin_for_hardware_decision(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = wayland_worker(monkeypatch)
+    fake_pipeline = FakePipeline()
+    wayland_playbin = MagicMock(return_value=fake_pipeline)
+    gtk_playbin = MagicMock()
+    ensure_gtk = MagicMock()
+    monkeypatch.setattr(worker, "_select_playback_decision", hardware_decision)
+    monkeypatch.setattr(worker._pipeline_builder, "build_wayland_playbin_pipeline", wayland_playbin)
+    monkeypatch.setattr(worker, "_create_gtk_playbin_pipeline", gtk_playbin)
+    monkeypatch.setattr(worker._gtk_presenter, "_ensure_gtk", ensure_gtk)
+
+    worker._start_pipeline(
+        "file:///movie.mp4",
+        0,
+        0,
+        1200,
+        1920,
+        force_software_decoders=False,
+        stream_facts=h265_main_facts(1920, 1080),
+        video_presenter="wayland",
+    )
+
+    wayland_playbin.assert_called_once_with(
+        "file:///movie.mp4",
+        fit_display=False,
+        content_fit=None,
+    )
+    gtk_playbin.assert_not_called()
+    ensure_gtk.assert_not_called()
+    assert worker.pipeline is fake_pipeline
+    assert worker._current_pipeline_variant == PIPELINE_HARDWARE_PLAYBIN
+    assert worker._current_sink_name == "waylandsink"
+    assert worker._gtk_window is None
+    assert fake_pipeline.properties["volume"] == 1.0
+    fake_pipeline.bus.connect.assert_any_call("message::eos", worker._on_eos)
+
+
+def test_start_pipeline_keeps_hardware_waylandsink_for_fit_display(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = wayland_worker(monkeypatch)
+    wayland_playbin = MagicMock(return_value=FakePipeline())
+    wayland_compatible = MagicMock()
+    monkeypatch.setattr(worker, "_select_playback_decision", hardware_decision)
+    monkeypatch.setattr(worker._pipeline_builder, "build_wayland_playbin_pipeline", wayland_playbin)
+    monkeypatch.setattr(
+        worker._pipeline_builder, "build_wayland_compatible_pipeline", wayland_compatible
+    )
+
+    worker._start_pipeline(
+        "file:///movie.mp4",
+        0,
+        0,
+        1200,
+        1920,
+        force_software_decoders=False,
+        stream_facts=h265_main_facts(1920, 1080),
+        fit_display=True,
+    )
+
+    wayland_compatible.assert_not_called()
+    assert wayland_playbin.call_args.kwargs["fit_display"] is True
+    assert worker._current_pipeline_variant == PIPELINE_HARDWARE_PLAYBIN
+
+
+def test_start_pipeline_uses_wayland_compatible_for_software_decision(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = wayland_worker(monkeypatch)
+    fake_pipeline = FakePipeline()
+    wayland_compatible = MagicMock(return_value=fake_pipeline)
+    monkeypatch.setattr(
+        worker,
+        "_select_playback_decision",
+        lambda *args, **kwargs: PlaybackDecision(
+            pipeline_variant=PIPELINE_COMPATIBLE,
+            force_software_decoders=True,
+            decision="software_fallback",
+            fallback_reason="hardware_decoder_unavailable",
+        ),
+    )
+    monkeypatch.setattr(
+        worker._pipeline_builder, "build_wayland_compatible_pipeline", wayland_compatible
+    )
+
+    worker._start_pipeline(
+        "file:///movie.mp4",
+        0,
+        0,
+        1200,
+        1920,
+        force_software_decoders=False,
+        stream_facts=h264_facts(1280, 720),
+        content_fit="contain",
+    )
+
+    wayland_compatible.assert_called_once_with(
+        "file:///movie.mp4",
+        force_software_decoders=True,
+        fit_display=False,
+        content_fit="contain",
+    )
+    assert worker.pipeline is fake_pipeline
+    assert worker._current_pipeline_variant == PIPELINE_COMPATIBLE
+    assert worker._current_sink_name == "waylandsink"
+
+
+def test_start_pipeline_falls_back_to_gtk_when_waylandsink_pipeline_fails(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = wayland_worker(monkeypatch)
+    gtk_pipeline = FakePipeline()
+    monkeypatch.setattr(worker, "_select_playback_decision", hardware_decision)
+    monkeypatch.setattr(
+        worker._pipeline_builder, "build_wayland_playbin_pipeline", MagicMock(return_value=None)
+    )
+    monkeypatch.setattr(worker, "_gtk_paintable_sink_available", lambda: True)
+    monkeypatch.setattr(worker, "_should_attempt_gtk_playbin", lambda *args, **kwargs: True)
+    monkeypatch.setattr(
+        worker, "_create_gtk_playbin_pipeline", MagicMock(return_value=gtk_pipeline)
+    )
+
+    worker._start_pipeline(
+        "file:///movie.mp4",
+        0,
+        0,
+        1200,
+        1920,
+        force_software_decoders=False,
+        stream_facts=h265_main_facts(1920, 1080),
+    )
+
+    assert worker.pipeline is gtk_pipeline
+    assert worker._current_sink_name == "gtk4paintablesink"
+
+
+def test_start_pipeline_uses_gtk_when_presenter_setting_is_gtk(monkeypatch) -> None:
+    wayland_session(monkeypatch)
+    worker = wayland_worker(monkeypatch)
+    wayland_playbin = MagicMock()
+    gtk_pipeline = FakePipeline()
+    monkeypatch.setattr(worker, "_select_playback_decision", hardware_decision)
+    monkeypatch.setattr(worker._pipeline_builder, "build_wayland_playbin_pipeline", wayland_playbin)
+    monkeypatch.setattr(worker, "_gtk_paintable_sink_available", lambda: True)
+    monkeypatch.setattr(worker, "_should_attempt_gtk_playbin", lambda *args, **kwargs: True)
+    monkeypatch.setattr(
+        worker, "_create_gtk_playbin_pipeline", MagicMock(return_value=gtk_pipeline)
+    )
+
+    worker._start_pipeline(
+        "file:///movie.mp4",
+        0,
+        0,
+        1200,
+        1920,
+        force_software_decoders=False,
+        stream_facts=h265_main_facts(1920, 1080),
+        video_presenter="gtk",
+    )
+
+    wayland_playbin.assert_not_called()
+    assert worker.pipeline is gtk_pipeline
+    assert worker._current_pipeline_variant == PIPELINE_GTK_PLAYBIN
+
+
+def test_handle_play_passes_video_presenter_to_pipeline(monkeypatch) -> None:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    start = MagicMock()
+    monkeypatch.setattr(
+        worker,
+        "_discover_video_stream_facts",
+        lambda uri: (h265_main_facts(1920, 1080), None),
+    )
+    monkeypatch.setattr(worker, "_start_pipeline", start)
+
+    worker._handle_play("file:///movie.mp4", 0, 0, 1200, 1920, video_presenter="gtk")
+
+    assert start.call_args.kwargs["video_presenter"] == "gtk"
+    assert worker._current_play_request is not None
+    assert worker._current_play_request.video_presenter == "gtk"
+
+
+def test_dispatch_play_command_forwards_video_presenter(monkeypatch) -> None:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    handle_play = MagicMock()
+    monkeypatch.setattr(worker, "_handle_play", handle_play)
+
+    worker._dispatch_command(
+        gst_worker.PlayCommand(uri="file:///movie.mp4", video_presenter="wayland")
+    )
+
+    assert handle_play.call_args.args[-1] == "wayland"
+
+
+def test_waylandsink_hardware_failure_retries_compatible_pipeline() -> None:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    worker._current_play_request = PlayRequest(
+        uri="file:///movie.mp4",
+        x=0,
+        y=0,
+        w=1200,
+        h=1920,
+        fit_display=False,
+        video_presenter="wayland",
+    )
+    worker._current_pipeline_variant = PIPELINE_HARDWARE_PLAYBIN
+    worker._current_sink_name = "waylandsink"
+
+    assert worker._should_retry_with_compatible_pipeline(
+        "Internal data stream error.", "reason not-negotiated (-4)"
+    )
+
+
+def test_retry_with_compatible_pipeline_keeps_video_presenter(monkeypatch) -> None:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    worker._current_play_request = PlayRequest(
+        uri="file:///movie.mp4",
+        x=0,
+        y=0,
+        w=1200,
+        h=1920,
+        fit_display=False,
+        video_presenter="wayland",
+    )
+    start = MagicMock()
+    monkeypatch.setattr(worker, "_start_pipeline", start)
+
+    worker._retry_with_compatible_pipeline("Internal data stream error.", "")
+
+    assert start.call_args.kwargs["pipeline_variant"] == PIPELINE_COMPATIBLE
+    assert start.call_args.kwargs["video_presenter"] == "wayland"
+
+
+def test_first_frame_probe_reads_waylandsink_stats_without_gtk(monkeypatch) -> None:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    sink = MagicMock()
+    sink.get_property.return_value = {"rendered": 1}
+    pipeline = MagicMock()
+    pipeline.get_by_name.return_value = sink
+    worker.pipeline = pipeline
+    conn = MagicMock()
+    conn.closed = False
+    worker.conn = conn
+
+    worker._schedule_first_frame_probe()
+
+    pipeline.get_by_name.assert_called_with("sink")
+    sink.get_property.assert_called_with("stats")
+    sent = json.loads(conn.send.call_args.args[0])
+    assert sent["type"] == "first_frame_rendered"
+
+
+def test_stop_on_waylandsink_path_nulls_pipeline_without_gtk_window() -> None:
+    worker = GstWorker("/tmp/picframe-test-gst.sock")
+    pipeline = MagicMock()
+    bus = MagicMock()
+    worker.pipeline = pipeline
+    worker.bus = bus
+
+    worker._handle_stop()
+
+    pipeline.set_state.assert_called_once_with(gst_worker.Gst.State.NULL)
+    bus.remove_signal_watch.assert_called_once()
+    assert worker.pipeline is None
+    assert worker._gtk_window is None

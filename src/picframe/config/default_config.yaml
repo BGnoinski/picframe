@@ -35,6 +35,10 @@ viewer:
   show_text_on_video: false
   # Highest resolution allowed for software video decode fallback.
   max_software_decode_resolution: 1280x720
+  # How video reaches the screen. wayland hands decoded frames straight to the
+  # compositor (smooth 1080p on a Raspberry Pi 5); gtk draws them inside a GTK4
+  # window and supports the blurred letterbox fill, but is slow on a Pi.
+  video_presenter: wayland
   kenburns: false
   # Optional display surface override. null means use the detected display size.
   display_x: 0
