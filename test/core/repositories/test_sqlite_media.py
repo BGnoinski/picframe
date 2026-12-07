@@ -847,3 +847,56 @@ def test_get_active_directory_ids_includes_dir_with_mixed_active_and_deleted(
 
     assert 10 in active_ids
     assert 20 not in active_ids
+
+
+def test_list_library_items_newest_first_by_date_taken(
+    media_repo: SQLiteMediaRepository, tmp_path: Path
+) -> None:
+    media_repo.add_media_item(_media_record(tmp_path / "old.jpg", exif_datetime=100.0))
+    media_repo.add_media_item(_media_record(tmp_path / "new.jpg", exif_datetime=300.0))
+    # No date taken: falls back to the file date.
+    media_repo.add_media_item(
+        _media_record(tmp_path / "mid.mp4", last_modified=200.0, media_type="video")
+    )
+
+    names = [row["filename"] for row in media_repo.list_library_items()]
+
+    assert names == ["new.jpg", "mid.mp4", "old.jpg"]
+
+
+def test_list_library_items_filters_by_type_and_pages(
+    media_repo: SQLiteMediaRepository, tmp_path: Path
+) -> None:
+    for index in range(5):
+        media_repo.add_media_item(
+            _media_record(tmp_path / f"photo{index}.jpg", exif_datetime=float(index))
+        )
+    media_repo.add_media_item(
+        _media_record(tmp_path / "clip.mp4", exif_datetime=99.0, media_type="video")
+    )
+
+    videos = media_repo.list_library_items(media_type="video")
+    page = media_repo.list_library_items(media_type="image", offset=1, limit=2)
+
+    assert [row["filename"] for row in videos] == ["clip.mp4"]
+    assert [row["filename"] for row in page] == ["photo3.jpg", "photo2.jpg"]
+
+
+def test_list_and_count_library_items_skip_deleted(
+    media_repo: SQLiteMediaRepository, tmp_path: Path
+) -> None:
+    keep_id = media_repo.add_media_item(_media_record(tmp_path / "keep.jpg"))
+    gone_id = media_repo.add_media_item(_media_record(tmp_path / "gone.jpg"))
+    media_repo.add_media_item(_media_record(tmp_path / "clip.mp4", media_type="video"))
+    media_repo.delete_media_item(gone_id)
+
+    ids = {row["id"] for row in media_repo.list_library_items(media_type="image")}
+
+    assert ids == {keep_id}
+    assert media_repo.count_library_items() == {"image": 1, "video": 1}
+
+
+def test_count_library_items_reports_zero_for_empty_library(
+    media_repo: SQLiteMediaRepository,
+) -> None:
+    assert media_repo.count_library_items() == {"image": 0, "video": 0}

@@ -15,6 +15,12 @@ const router = createRouter({
       component: () => import('../views/UploadView.vue')
     },
     {
+      // Not /media: that path serves media files from the backend.
+      path: '/library',
+      name: 'library',
+      component: () => import('../views/LibraryView.vue')
+    },
+    {
       path: '/appearance',
       name: 'appearance',
       component: () => import('../views/AppearanceView.vue')

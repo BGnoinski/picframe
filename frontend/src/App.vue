@@ -16,6 +16,7 @@ const toggleLocale = () => {
 const navItems = computed(() => [
   { to: '/', label: t('nav.remote'), shortLabel: t('nav.remote') },
   { to: '/upload', label: t('nav.upload'), shortLabel: t('nav.upload') },
+  { to: '/library', label: t('nav.library'), shortLabel: t('nav.library') },
   { to: '/appearance', label: t('nav.appearance'), shortLabel: t('nav.appearanceShort') },
   { to: '/settings', label: t('nav.settings'), shortLabel: t('nav.settings') },
   { to: '/logs', label: t('nav.logs'), shortLabel: t('nav.logs') }

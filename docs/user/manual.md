@@ -520,28 +520,66 @@ and `id`) on `media/state` and all known normalized `MediaItem` attributes on
 `media/attributes`. Changing imported `model.image_attr` values does not filter
 that payload.
 
-### Remote Media Selection
+### Remote Page
 
-The Remote page owns live media-selection controls: shuffle, shuffle mode, date
-range, and location/tag filters. Applying these controls persists the related
-model values and rebuilds playback without a full service restart.
+The Remote page owns the live playback controls: play/pause, next/previous,
+brightness, shuffle and shuffle mode. Changing these persists the related model
+values and rebuilds playback without a full service restart.
 
 The Appearance page owns presentation controls: text-overlay toggles, slideshow
 delay/fade timing, and portrait-pair presentation. Remote and Appearance use a
 public allowlisted workflow configuration API so they continue to work when
 Settings Basic Auth is enabled.
 
-Location filtering is search-first so large libraries do not render thousands
-of chips. Type at least two characters in the location search box, choose from
-the capped results, and the selected locations stay visible as removable chips.
-Tags still render as chips for normal-sized lists; when the tag list is large,
-Remote switches to a searchable tag picker with selected tags shown separately.
-The raw filter text remains available for advanced expressions using `AND`,
-`OR`, `NOT`, and parentheses.
+This fork removed upstream's Media Selection card (folder, date range,
+location and tag filters) from the Remote page. The filters themselves still
+work: `model.subdirectory`, `model.date_from`, `model.date_to`,
+`model.location_filter` and `model.tags_filter` can still be set through the
+config import or the workflow config API (`PUT /api/workflow-config`), and
+the playlist honours them. Tags on the current photo are shown as plain labels.
 
 The current media preview and map can be enlarged from the Remote page. The
 fullscreen preview is frontend-only, supports portrait pairs, and does not
 change playback state.
+
+### Media Page and Recycle Bin
+
+The **Media** page (`/library`) shows everything on the frame as a grid of
+thumbnails, newest first by date taken, with All / Photos / Videos tabs. Tap a
+photo or video to see a larger preview (videos play in the page) and its
+details: date taken, size, length, file size, camera, location, how many times
+the frame has shown it and when, and the folder it is in. **Open original**
+opens the full file in a new tab.
+
+**Delete** in the details view, or **Select** followed by **Delete (N)** for
+several at once, moves the files into the recycle bin after a confirmation.
+They stop showing straight away; if one of them is on screen, the frame moves
+on to the next item.
+
+The recycle bin is the `model.deleted_pictures` folder (default
+`~/DeletedPictures`), the same folder the "delete current" command uses. The
+**Recycle bin** tab lists it with a preview of each photo. **Restore** puts a
+file back in the folder it came from (or the top of `pic_dir` if that is not
+known) without overwriting a newer file of the same name, and the frame picks
+it up again within a few seconds. **Empty recycle bin** deletes everything in
+it for good.
+
+Files deleted from the Media page are removed for good after 30 days in the
+bin. The frame checks when picframe starts and whenever the Media page deletes
+or lists the bin. Files that reached the bin another way, such as the "delete
+current" command or a copy by hand, are listed and can be restored, but are
+only removed by emptying the bin, because nothing records when they arrived.
+Where each file came from and when it was deleted is kept in a hidden
+`.picframe-bin.json` in the bin folder. The bin folder must not be inside
+`pic_dir`; the Media page refuses to delete if it is.
+
+Thumbnails are made on first view and cached in
+`~/.picframe/data/cache/thumbnails`. A video has a preview only after the frame
+has shown it once, because the preview is the first frame the frame extracts
+for its transitions.
+
+The Media page and its API (`/api/library/...`) are protected by the Settings
+password, like the Settings and Logs pages, because they can delete files.
 
 ### Photos, Videos or Both
 
@@ -553,7 +591,7 @@ the **Media Types** choice in the Playlist section of the web Settings page,
 the overlay dock.
 
 The filter is applied in the media database query, alongside the folder, date,
-location and tag filters, and the Remote page's selection count uses it too. A
+location and tag filters. A
 change applies without a restart: the playlist is rebuilt, and if the item on
 screen no longer matches, playback moves on to the next matching one. When
 nothing in the library matches, the frame shows the usual no-files image

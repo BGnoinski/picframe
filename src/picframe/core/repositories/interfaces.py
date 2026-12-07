@@ -233,6 +233,34 @@ class IMediaRepository(Protocol):
         """
         ...
 
+    def list_library_items(
+        self,
+        media_type: str | None = None,
+        offset: int = 0,
+        limit: int = 120,
+    ) -> list[dict[str, Any]]:
+        """
+        List active media for browsing, newest first by date taken.
+
+        Args:
+            media_type: Optional ``media.media_type`` value ("image" or "video").
+            offset: Number of rows to skip.
+            limit: Maximum number of rows to return.
+
+        Returns:
+            A list of dictionaries containing media metadata.
+        """
+        ...
+
+    def count_library_items(self) -> dict[str, int]:
+        """
+        Count active media by type.
+
+        Returns:
+            A dictionary with "image" and "video" counts.
+        """
+        ...
+
     def record_media_displayed(
         self, media_id: int, location_language: str | None = None
     ) -> dict[str, Any] | None:

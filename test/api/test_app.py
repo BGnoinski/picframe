@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import io
 import json
 from pathlib import Path
 from typing import Any
@@ -3128,3 +3129,228 @@ def test_ingest_upload_auth_has_no_effect_without_password_protection(tmp_path: 
 
     assert client.get("/upload").status_code == 200
     assert client.get("/api/ingest/jobs").status_code == 200
+
+
+class _LibraryFixture:
+    def __init__(self, tmp_path: Path, auth_scope: str | None = None) -> None:
+        from picframe.core.repositories.sqlite_media import SQLiteMediaRepository
+
+        self.pic_dir = tmp_path / "Pictures"
+        self.pic_dir.mkdir()
+        self.bin_dir = tmp_path / "DeletedPictures"
+        self.cache_dir = tmp_path / "frame-cache"
+        self.media_repo = SQLiteMediaRepository(":memory:")
+        config = media_config_repo(self.pic_dir)
+        base_lookup = config.get_app_config.side_effect
+        overrides = {"model.deleted_pictures": str(self.bin_dir)}
+        config.get_app_config.side_effect = lambda key, default=None: overrides.get(
+            key, base_lookup(key, default)
+        )
+        self.publisher = MagicMock()
+        self.subscriber = MagicMock()
+        base_dir = tmp_path / "picframe"
+        html_dir = base_dir / "html"
+        html_dir.mkdir(parents=True)
+        (html_dir / "index.html").write_text("<h1>Index</h1>")
+        resource_paths = ResourcePaths.from_base_dir(base_dir)
+        self.app = create_app(
+            cors_allowed_origins=["*"],
+            event_publisher=self.publisher,
+            event_subscriber=self.subscriber,
+            config_repository=config,
+            media_repository=self.media_repo,
+            image_processing_service=FakeImageProcessingService(self.cache_dir),
+            html_dir=str(html_dir),
+            resource_paths=resource_paths,
+            auth_store=BasicAuthStore(resource_paths),
+        )
+        self.client = ASGITestClient(self.app)
+        if auth_scope is not None:
+            response = self.client.put(
+                "/api/auth/config",
+                json={"scope": auth_scope, "username": "admin", "password": "secret"},
+            )
+            assert response.status_code == 200
+
+    def add(self, name: str, media_type: str = "image", exif_datetime: float = 100.0) -> int:
+        path = self.pic_dir / name
+        if media_type == "image":
+            Image.new("RGB", (800, 600), "green").save(path, format="JPEG")
+        else:
+            path.write_bytes(b"video-bytes")
+        return self.media_repo.add_media_item(
+            {
+                "filepath": str(path),
+                "filename": name,
+                "directory_id": 1,
+                "media_type": media_type,
+                "file_size": path.stat().st_size,
+                "last_modified": 1.0,
+                "exif_datetime": exif_datetime,
+                "width": 800,
+                "height": 600,
+            }
+        )
+
+    def show_on_screen(self, media_id: int) -> None:
+        from picframe.core.events.dto import CurrentMediaChangedEvent
+
+        handler = next(
+            call.args[1]
+            for call in self.subscriber.subscribe.call_args_list
+            if call.args[0] is CurrentMediaChangedEvent
+            and getattr(call.args[1], "__name__", "") == "track_on_screen_media"
+        )
+        item = MagicMock()
+        item.items = [MagicMock(id=media_id)]
+        handler(CurrentMediaChangedEvent(media_item=item))
+
+
+def test_library_lists_media_newest_first_with_counts(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    older = library.add("older.jpg", exif_datetime=100.0)
+    newer = library.add("newer.mp4", media_type="video", exif_datetime=200.0)
+
+    response = library.client.get("/api/library/items")
+    videos = library.client.get("/api/library/items?media_type=video")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert [item["id"] for item in body["items"]] == [newer, older]
+    assert body["total"] == 2
+    assert body["photo_count"] == 1
+    assert body["video_count"] == 1
+    assert "filepath" not in body["items"][0]
+    assert videos.json()["total"] == 1
+
+
+def test_library_item_detail_and_missing_item(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("a.jpg")
+
+    response = library.client.get(f"/api/library/items/{media_id}")
+
+    assert response.status_code == 200
+    assert response.json()["filename"] == "a.jpg"
+    assert response.json()["width"] == 800
+    assert library.client.get("/api/library/items/9999").status_code == 404
+
+
+def test_library_photo_thumbnail_is_small_jpeg(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("a.jpg")
+
+    response = library.client.get(f"/api/library/items/{media_id}/thumbnail?size=100")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+    with Image.open(io.BytesIO(response.content)) as image:
+        assert image.size == (100, 75)
+
+
+def test_library_video_thumbnail_uses_cached_first_frame(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("clip.mp4", media_type="video")
+    write_cached_video_transition_frames(library.pic_dir / "clip.mp4", library.cache_dir)
+
+    response = library.client.get(f"/api/library/items/{media_id}/thumbnail")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "image/jpeg"
+
+
+def test_library_video_thumbnail_missing_before_first_showing(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("clip.mp4", media_type="video")
+
+    response = library.client.get(f"/api/library/items/{media_id}/thumbnail")
+
+    assert response.status_code == 404
+
+
+def test_library_file_supports_byte_ranges(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("clip.mp4", media_type="video")
+
+    full = library.client.get(f"/api/library/items/{media_id}/file")
+    part = library.client.get(f"/api/library/items/{media_id}/file", headers={"Range": "bytes=0-4"})
+
+    assert full.status_code == 200
+    assert full.content == b"video-bytes"
+    assert part.status_code == 206
+    assert part.content == b"video"
+
+
+def test_library_trash_and_restore_round_trip(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("a.jpg")
+
+    trashed = library.client.post("/api/library/trash", json={"media_ids": [media_id]})
+    in_bin = library.client.get("/api/library/bin")
+    bin_thumb = library.client.get("/api/library/bin/a.jpg/thumbnail")
+    restored = library.client.post("/api/library/bin/restore", json={"names": ["a.jpg"]})
+
+    assert trashed.json() == {"trashed": [media_id], "failed": []}
+    assert [item["name"] for item in in_bin.json()["items"]] == ["a.jpg"]
+    assert in_bin.json()["items"][0]["original_path"] == str(library.pic_dir / "a.jpg")
+    assert bin_thumb.status_code == 200
+    assert restored.json() == {"restored": ["a.jpg"], "failed": []}
+    assert (library.pic_dir / "a.jpg").exists()
+    library.publisher.publish.assert_not_called()
+
+
+def test_library_trash_moves_on_when_item_is_on_screen(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("a.jpg")
+    library.show_on_screen(media_id)
+
+    library.client.post("/api/library/trash", json={"media_ids": [media_id]})
+
+    published = [call.args[0] for call in library.publisher.publish.call_args_list]
+    assert any(getattr(event, "command", None) == Command.NEXT for event in published)
+
+
+def test_library_trash_rejects_empty_request(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+
+    assert library.client.post("/api/library/trash", json={"media_ids": []}).status_code == 422
+
+
+def test_library_bin_thumbnail_rejects_paths(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    library.bin_dir.mkdir()
+    Image.new("RGB", (50, 50)).save(tmp_path / "secret.jpg", format="JPEG")
+    Image.new("RGB", (50, 50)).save(library.bin_dir / ".hidden.jpg", format="JPEG")
+
+    # An encoded slash decodes to a different path that no longer matches the
+    # route; whatever answers, it must not be the image outside the bin.
+    escaped = library.client.get("/api/library/bin/..%2Fsecret.jpg/thumbnail")
+    hidden = library.client.get("/api/library/bin/.hidden.jpg/thumbnail")
+
+    assert escaped.headers.get("content-type") != "image/jpeg"
+    assert hidden.status_code == 404
+
+
+def test_library_empty_bin(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    library.client.post("/api/library/trash", json={"media_ids": [library.add("a.jpg")]})
+
+    response = library.client.post("/api/library/bin/empty")
+
+    assert response.json() == {"removed": 1}
+    assert library.client.get("/api/library/bin").json()["items"] == []
+
+
+def test_library_routes_require_settings_password(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path, auth_scope="settings")
+    media_id = library.add("a.jpg")
+
+    assert library.client.get("/library").status_code == 401
+    assert library.client.get("/api/library/items").status_code == 401
+    assert library.client.get(f"/api/library/items/{media_id}/thumbnail").status_code == 401
+    assert (
+        library.client.post("/api/library/trash", json={"media_ids": [media_id]}).status_code == 401
+    )
+    assert (library.pic_dir / "a.jpg").exists()
+    assert library.client.get("/api/library/items", headers=basic_auth()).status_code == 200
+    assert library.client.get("/library", headers=basic_auth()).status_code == 200

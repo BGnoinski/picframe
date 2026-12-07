@@ -64,6 +64,129 @@ class IngestUploadResponse(BaseModel):
     files: list[str] = Field(default_factory=list, description="Names the files were saved under.")
 
 
+class LibraryItemDTO(BaseModel):
+    """One media file in the Media page grid."""
+
+    id: int
+    filename: str
+    media_type: Literal["image", "video"]
+    exif_datetime: float | None = Field(
+        default=None, description="Date taken (or file date), Unix seconds."
+    )
+    width: int | None = None
+    height: int | None = None
+    duration: float | None = Field(default=None, description="Video length in seconds.")
+    file_size: int | None = None
+
+
+class LibraryItemsResponse(BaseModel):
+    """One page of media, newest first, with counts by type."""
+
+    items: list[LibraryItemDTO] = Field(default_factory=list)
+    total: int = Field(0, description="Items matching the requested type filter.")
+    photo_count: int = 0
+    video_count: int = 0
+
+
+class LibraryItemDetailResponse(BaseModel):
+    """Everything the frame knows about one media file."""
+
+    id: int
+    filename: str
+    filepath: str
+    media_type: Literal["image", "video"]
+    file_size: int | None = None
+    last_modified: float | None = None
+    exif_datetime: float | None = None
+    width: int | None = None
+    height: int | None = None
+    make: str | None = None
+    model: str | None = None
+    lens: str | None = None
+    f_number: float | None = None
+    exposure_time: str | None = None
+    iso: int | None = None
+    focal_length: str | None = None
+    rating: int | None = None
+    latitude: float | None = None
+    longitude: float | None = None
+    location: str | None = None
+    title: str | None = None
+    caption: str | None = None
+    tags: str | None = None
+    duration: float | None = None
+    codec: str | None = None
+    framerate: float | None = None
+    bitrate: int | None = None
+    displayed_count: int = 0
+    last_displayed: float | None = Field(
+        default=None, description="When it was last shown, Unix seconds; 0 if never."
+    )
+
+
+class LibraryTrashRequest(BaseModel):
+    """Media to move to the recycle bin."""
+
+    media_ids: list[int] = Field(min_length=1, max_length=1000)
+
+
+class LibraryTrashFailureDTO(BaseModel):
+    id: int
+    reason: str
+
+
+class LibraryTrashResponse(BaseModel):
+    """Result of moving media to the recycle bin."""
+
+    trashed: list[int] = Field(default_factory=list)
+    failed: list[LibraryTrashFailureDTO] = Field(default_factory=list)
+
+
+class LibraryBinItemDTO(BaseModel):
+    """One file in the recycle bin."""
+
+    name: str
+    original_path: str | None = None
+    media_type: Literal["image", "video"] | None = None
+    file_size: int = 0
+    deleted_at: float = Field(description="When it was deleted, Unix seconds.")
+    expires_at: float | None = Field(
+        default=None,
+        description="When it will be removed for good; null if it is never removed automatically.",
+    )
+
+
+class LibraryBinResponse(BaseModel):
+    """Contents of the recycle bin."""
+
+    items: list[LibraryBinItemDTO] = Field(default_factory=list)
+    retention_days: int = 30
+
+
+class LibraryRestoreRequest(BaseModel):
+    """Recycle bin files to put back."""
+
+    names: list[str] = Field(min_length=1, max_length=1000)
+
+
+class LibraryRestoreFailureDTO(BaseModel):
+    name: str
+    reason: str
+
+
+class LibraryRestoreResponse(BaseModel):
+    """Result of restoring files from the recycle bin."""
+
+    restored: list[str] = Field(default_factory=list)
+    failed: list[LibraryRestoreFailureDTO] = Field(default_factory=list)
+
+
+class LibraryEmptyBinResponse(BaseModel):
+    """Result of emptying the recycle bin."""
+
+    removed: int = 0
+
+
 class NetworkStatusResponse(BaseModel):
     """The host's active network connection."""
 

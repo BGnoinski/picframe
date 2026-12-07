@@ -587,6 +587,42 @@ class SQLiteMediaRepository(IMediaRepository):
             "scope_label": scope_label or str(Path(criteria.pic_dir or "").expanduser()),
         }
 
+    def list_library_items(
+        self,
+        media_type: str | None = None,
+        offset: int = 0,
+        limit: int = 120,
+    ) -> list[dict[str, Any]]:
+        """List active media for the Media page, newest first by date taken."""
+        where = ["m.is_deleted = 0"]
+        params: list[Any] = []
+        if media_type:
+            where.append("m.media_type = ?")
+            params.append(media_type)
+        with self._lock:
+            cursor = self._conn.execute(
+                f"""
+                SELECT m.* FROM media m
+                WHERE {" AND ".join(where)}
+                ORDER BY COALESCE(m.exif_datetime, m.last_modified) DESC, m.id DESC
+                LIMIT ? OFFSET ?
+                """,
+                [*params, max(0, int(limit)), max(0, int(offset))],
+            )
+            return [self._media_row_to_dict(row) for row in cursor.fetchall()]
+
+    def count_library_items(self) -> dict[str, int]:
+        """Count active media by type for the Media page."""
+        counts = {MediaType.IMAGE.value: 0, MediaType.VIDEO.value: 0}
+        with self._lock:
+            cursor = self._conn.execute(
+                "SELECT media_type, COUNT(*) AS n FROM media WHERE is_deleted = 0 "
+                "GROUP BY media_type"
+            )
+            for row in cursor.fetchall():
+                counts[str(row["media_type"])] = int(row["n"])
+        return counts
+
     def record_media_displayed(
         self, media_id: int, location_language: str | None = None
     ) -> dict[str, Any] | None:

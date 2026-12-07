@@ -49,6 +49,14 @@ from picframe.api.models import (
     HealthResponse,
     IngestJobsResponse,
     IngestUploadResponse,
+    LibraryBinResponse,
+    LibraryEmptyBinResponse,
+    LibraryItemDetailResponse,
+    LibraryItemsResponse,
+    LibraryRestoreRequest,
+    LibraryRestoreResponse,
+    LibraryTrashRequest,
+    LibraryTrashResponse,
     LocaleOptionsResponse,
     LogEventMessage,
     LogSnapshotMessage,
@@ -103,7 +111,15 @@ from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
 from picframe.core.services.locale_utils import language_from_locale
 from picframe.core.services.logging_service import LogEvent, LogEventBuffer
 from picframe.core.services.media_ingest import MediaIngestService
+from picframe.core.services.media_library import MediaLibraryError, MediaLibraryService
 from picframe.core.services.resource_paths import PICFRAME_DATA_TOKEN, ResourcePaths
+from picframe.core.utils.thumbnails import (
+    DEFAULT_THUMBNAIL_EDGE,
+    MAX_THUMBNAIL_EDGE,
+    MIN_THUMBNAIL_EDGE,
+    ThumbnailCache,
+    ThumbnailError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -197,6 +213,8 @@ AUTH_PROTECTED_API_PREFIXES = (
     "/api/maintenance",
     "/api/network",
     "/api/auth/config",
+    # The Media page can delete files, so it sits behind the Settings password.
+    "/api/library",
 )
 # Per-plugin overlay config/layout routes (`/api/overlay/plugins/<id>/config` and
 # `/api/overlay/plugins/<id>/layout`) carry plugin secrets (e.g. the weather
@@ -294,6 +312,8 @@ def _requires_basic_auth(path: str, method: str, scope: str) -> bool:
     if path == "/settings" or path.startswith("/settings/"):
         return True
     if path == "/logs" or path.startswith("/logs/"):
+        return True
+    if path == "/library" or path.startswith("/library/"):
         return True
     if path.startswith(AUTH_PROTECTED_OVERLAY_PLUGIN_PREFIX):
         return True
@@ -610,6 +630,63 @@ def _valid_managed_video_poster_candidate(first_path: Path) -> bool:
     except (OSError, json.JSONDecodeError):
         return False
     return bool(metadata.get("processing_signature"))
+
+
+def _cached_video_poster_path(
+    requested_path: str,
+    video_path: Path,
+    media_record: dict[str, Any] | None,
+    config_repository: IConfigRepository | None,
+    image_processing_service: Any | None,
+) -> Path | None:
+    """Return an already-extracted first frame for a video, or None.
+
+    Never extracts frames itself: that is the playback engine's job.
+    """
+    from picframe.core.utils.video_frame_extractor import VideoFrameExtractor
+
+    cache_kwargs = _video_frame_cache_kwargs(
+        _path_for_video_cache_key(requested_path, video_path, media_record),
+        media_record,
+        config_repository,
+        image_processing_service,
+    )
+    extractor = VideoFrameExtractor(**cache_kwargs)
+    initial_poster = Path(extractor.get_frame_path("first"))
+    poster_path: Path | None = initial_poster
+    if not extractor.cached_transition_frames_valid() or not initial_poster.is_file():
+        poster_path = _find_managed_video_poster_candidate(
+            Path(str(cache_kwargs["video_path"])),
+            cache_kwargs.get("cache_dir"),
+        )
+    if poster_path is None or not poster_path.is_file():
+        return None
+    return poster_path
+
+
+def _stream_file_response(request: Request, file_path: Path) -> Response:
+    """Serve a file, honouring a single HTTP byte range for video seeking."""
+    file_size = file_path.stat().st_size
+    media_type = _media_type_for_path(file_path)
+    headers = {"Accept-Ranges": "bytes"}
+
+    range_header = request.headers.get("range")
+    if not range_header:
+        return FileResponse(file_path, media_type=media_type, headers=headers)
+
+    start, end = _parse_single_range(range_header, file_size)
+    content_length = end - start + 1
+    range_headers = {
+        **headers,
+        "Content-Range": f"bytes {start}-{end}/{file_size}",
+        "Content-Length": str(content_length),
+    }
+    return StreamingResponse(
+        _file_range_iterator(file_path, start, end),
+        status_code=206,
+        media_type=media_type,
+        headers=range_headers,
+    )
 
 
 def _find_managed_video_poster_candidate(video_path: Path, cache_dir: str | None) -> Path | None:
@@ -2697,27 +2774,7 @@ def create_app(
     ) -> Response:
         """Serve media files from the filesystem, with explicit byte-range support."""
         file_path = _resolve_served_media_path(path, config_repository, resource_paths)
-        file_size = file_path.stat().st_size
-        media_type = _media_type_for_path(file_path)
-        headers = {"Accept-Ranges": "bytes"}
-
-        range_header = request.headers.get("range")
-        if not range_header:
-            return FileResponse(file_path, media_type=media_type, headers=headers)
-
-        start, end = _parse_single_range(range_header, file_size)
-        content_length = end - start + 1
-        range_headers = {
-            **headers,
-            "Content-Range": f"bytes {start}-{end}/{file_size}",
-            "Content-Length": str(content_length),
-        }
-        return StreamingResponse(
-            _file_range_iterator(file_path, start, end),
-            status_code=206,
-            media_type=media_type,
-            headers=range_headers,
-        )
+        return _stream_file_response(request, file_path)
 
     @app.get(
         "/media/poster",
@@ -2759,29 +2816,230 @@ def create_app(
         ):
             raise HTTPException(status_code=400, detail="Poster is only available for videos")
 
-        from picframe.core.utils.video_frame_extractor import VideoFrameExtractor
-
-        cache_kwargs = _video_frame_cache_kwargs(
-            _path_for_video_cache_key(path, video_path, media_record),
+        poster_path = _cached_video_poster_path(
+            path,
+            video_path,
             media_record,
             config_repository,
             image_processing_service,
         )
-        extractor = VideoFrameExtractor(**cache_kwargs)
-        initial_poster = Path(extractor.get_frame_path("first"))
-        poster_path: Path | None = initial_poster
-        if not extractor.cached_transition_frames_valid() or not initial_poster.is_file():
-            poster_path = _find_managed_video_poster_candidate(
-                Path(str(cache_kwargs["video_path"])),
-                cache_kwargs.get("cache_dir"),
-            )
-        if poster_path is None or not poster_path.is_file():
+        if poster_path is None:
             raise HTTPException(status_code=404, detail="Poster not found")
         return FileResponse(
             poster_path,
             media_type="image/jpeg",
             headers={"Cache-Control": "public, max-age=3600"},
         )
+
+    # ------------------------------------------------------------------
+    # Media page: browse, view and delete what is on the frame
+    # ------------------------------------------------------------------
+    media_library: MediaLibraryService | None = None
+    if config_repository is not None and media_repository is not None:
+        media_library = MediaLibraryService(config_repository, media_repository)
+        try:
+            media_library.purge_expired()
+        except Exception as exc:
+            logger.error("Could not purge expired recycle bin files: %s", exc)
+    thumbnail_cache = ThumbnailCache(resource_paths.data_dir / "cache" / "thumbnails")
+
+    # Ids of the media on screen now, so deleting it can move the frame on
+    # instead of leaving a deleted photo up until the next change.
+    on_screen_media_ids: set[int] = set()
+
+    def track_on_screen_media(event: CurrentMediaChangedEvent) -> None:
+        items = getattr(event.media_item, "items", None) or []
+        ids = {int(item.id) for item in items if getattr(item, "id", None)}
+        on_screen_media_ids.clear()
+        on_screen_media_ids.update(ids)
+
+    if event_subscriber is not None:
+        event_subscriber.subscribe(CurrentMediaChangedEvent, track_on_screen_media)
+
+    def require_media_library() -> MediaLibraryService:
+        if media_library is None:
+            raise HTTPException(status_code=503, detail="Media library is not available")
+        return media_library
+
+    def library_item_or_404(media_id: int) -> dict[str, Any]:
+        record = require_media_library().get_item(
+            media_id, location_language=_location_language_from_config(config_repository)
+        )
+        if record is None:
+            raise HTTPException(status_code=404, detail="Media not found")
+        return record
+
+    def library_item_file(record: dict[str, Any]) -> Path:
+        file_path = _resolve_allowed_media_path(
+            str(record.get("filepath") or ""), config_repository, resource_paths
+        )
+        if not file_path.is_file():
+            raise HTTPException(status_code=404, detail="Media file not found")
+        return file_path
+
+    thumbnail_edge_query = Query(
+        DEFAULT_THUMBNAIL_EDGE,
+        ge=MIN_THUMBNAIL_EDGE,
+        le=MAX_THUMBNAIL_EDGE,
+        description="Longest side of the thumbnail in pixels.",
+    )
+
+    @app.get(
+        "/api/library/items",
+        response_model=LibraryItemsResponse,
+        tags=["Media library"],
+        summary="List media on the frame",
+        description="One page of active media, newest first by date taken.",
+    )
+    def api_library_items(
+        media_type: Literal["all", "image", "video"] = Query(
+            "all", description="Only photos, only videos, or both."
+        ),
+        offset: int = Query(0, ge=0),
+        limit: int = Query(120, ge=1, le=500),
+    ) -> dict[str, Any]:
+        return require_media_library().list_items(
+            media_type=None if media_type == "all" else media_type,
+            offset=offset,
+            limit=limit,
+        )
+
+    @app.get(
+        "/api/library/items/{media_id}",
+        response_model=LibraryItemDetailResponse,
+        tags=["Media library"],
+        summary="Get one media item",
+        responses={**NOT_FOUND_RESPONSE},
+    )
+    def api_library_item(media_id: int) -> dict[str, Any]:
+        return library_item_or_404(media_id)
+
+    @app.get(
+        "/api/library/items/{media_id}/thumbnail",
+        response_class=FileResponse,
+        tags=["Media library"],
+        summary="Get a small JPEG preview of one media item",
+        description=(
+            "Photos are scaled down and cached. Videos use the first frame the "
+            "frame has already extracted; a video that has not been shown yet "
+            "has no preview (404)."
+        ),
+        responses={
+            200: {"description": "JPEG thumbnail.", "content": {"image/jpeg": {}}},
+            **NOT_FOUND_RESPONSE,
+        },
+    )
+    def api_library_thumbnail(media_id: int, size: int = thumbnail_edge_query) -> FileResponse:
+        record = library_item_or_404(media_id)
+        file_path = library_item_file(record)
+        source: Path | None = file_path
+        if _normalize_media_type(record.get("media_type")) == "video":
+            source = _cached_video_poster_path(
+                str(record.get("filepath") or ""),
+                file_path,
+                record,
+                config_repository,
+                image_processing_service,
+            )
+        if source is None:
+            raise HTTPException(status_code=404, detail="No preview yet")
+        try:
+            thumbnail = thumbnail_cache.thumbnail_for(source, size)
+        except ThumbnailError as exc:
+            raise HTTPException(status_code=404, detail="No preview available") from exc
+        return FileResponse(
+            thumbnail,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+
+    @app.get(
+        "/api/library/items/{media_id}/file",
+        tags=["Media library"],
+        summary="Get the full media file",
+        description="Single HTTP byte ranges are supported for video playback.",
+        responses={**NOT_FOUND_RESPONSE},
+    )
+    def api_library_file(request: Request, media_id: int) -> Response:
+        return _stream_file_response(request, library_item_file(library_item_or_404(media_id)))
+
+    @app.post(
+        "/api/library/trash",
+        response_model=LibraryTrashResponse,
+        tags=["Media library"],
+        summary="Move media to the recycle bin",
+        description=(
+            "Moves the files into the recycle bin folder (model.deleted_pictures). "
+            "If one of them is on screen, the frame moves on to the next item."
+        ),
+        responses={**VALIDATION_RESPONSE},
+    )
+    def api_library_trash(payload: LibraryTrashRequest) -> dict[str, Any]:
+        try:
+            result = require_media_library().trash(payload.media_ids)
+        except MediaLibraryError as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="The recycle bin folder is inside the pictures folder.",
+            ) from exc
+        if event_publisher is not None and on_screen_media_ids.intersection(result["trashed"]):
+            event_publisher.publish(CommandEvent(command=Command.NEXT))
+        return result
+
+    @app.get(
+        "/api/library/bin",
+        response_model=LibraryBinResponse,
+        tags=["Media library"],
+        summary="List the recycle bin",
+    )
+    def api_library_bin() -> dict[str, Any]:
+        return require_media_library().list_bin()
+
+    @app.get(
+        "/api/library/bin/{name}/thumbnail",
+        response_class=FileResponse,
+        tags=["Media library"],
+        summary="Get a small JPEG preview of a photo in the recycle bin",
+        responses={
+            200: {"description": "JPEG thumbnail.", "content": {"image/jpeg": {}}},
+            **NOT_FOUND_RESPONSE,
+        },
+    )
+    def api_library_bin_thumbnail(name: str, size: int = thumbnail_edge_query) -> FileResponse:
+        bin_dir = require_media_library().bin_dir()
+        if not name or name.startswith(".") or name != Path(name).name:
+            raise HTTPException(status_code=404, detail="Not in the recycle bin")
+        source = bin_dir / name
+        if not source.is_file():
+            raise HTTPException(status_code=404, detail="Not in the recycle bin")
+        try:
+            thumbnail = thumbnail_cache.thumbnail_for(source, size)
+        except ThumbnailError as exc:
+            raise HTTPException(status_code=404, detail="No preview available") from exc
+        return FileResponse(
+            thumbnail,
+            media_type="image/jpeg",
+            headers={"Cache-Control": "private, max-age=86400"},
+        )
+
+    @app.post(
+        "/api/library/bin/restore",
+        response_model=LibraryRestoreResponse,
+        tags=["Media library"],
+        summary="Put files back from the recycle bin",
+        responses={**VALIDATION_RESPONSE},
+    )
+    def api_library_restore(payload: LibraryRestoreRequest) -> dict[str, Any]:
+        return require_media_library().restore(payload.names)
+
+    @app.post(
+        "/api/library/bin/empty",
+        response_model=LibraryEmptyBinResponse,
+        tags=["Media library"],
+        summary="Permanently delete everything in the recycle bin",
+    )
+    def api_library_empty_bin() -> dict[str, int]:
+        return {"removed": require_media_library().empty_bin()}
 
     # Serve SPA static files
     html_dir_path = Path(html_dir).expanduser()

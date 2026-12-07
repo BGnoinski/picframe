@@ -1,25 +1,20 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, computed, reactive, ref, watch } from 'vue'
+import { onBeforeUnmount, onMounted, computed, ref, watch } from 'vue'
 import { storeToRefs } from 'pinia'
 import { usePlayerStore } from '../stores/player'
 import type { MediaItem } from '../stores/player'
 import { useConfigStore } from '../stores/config'
-import type { LocationOption } from '../stores/config'
 import { useI18n } from 'vue-i18n'
 import {
   ForwardIcon,
   BackwardIcon,
   SunIcon,
   PhotoIcon,
-  FunnelIcon,
-  CalendarDaysIcon,
   TagIcon,
-  MapPinIcon,
   CheckIcon,
   XMarkIcon,
   ChevronDownIcon,
   ArrowsPointingOutIcon,
-  MagnifyingGlassIcon,
   ArrowPathIcon,
   VideoCameraIcon
 } from '@heroicons/vue/24/outline'
@@ -30,42 +25,22 @@ import {
   TrashIcon as TrashIconSolid
 } from '@heroicons/vue/24/solid'
 import MapComponent from '../components/MapComponent.vue'
-import HelperText from '../components/HelperText.vue'
 import MediaInfoSheet from '../components/remote/MediaInfoSheet.vue'
 import OverlayPanel from '../components/remote/OverlayPanel.vue'
 import InfoButton from '../components/ui/InfoButton.vue'
 import AppDialog from '../components/ui/AppDialog.vue'
-import StatusBanner from '../components/ui/StatusBanner.vue'
 
 const { t } = useI18n()
 const playerStore = usePlayerStore()
 const configStore = useConfigStore()
 const { currentMedia, isPlaying, brightness, isDisplayOn } = storeToRefs(playerStore)
-const {
-  config: appConfig,
-  filterOptions,
-  selectionCount,
-  isLoading: isConfigLoading,
-  isSelectionCountLoading,
-  error: configError,
-  selectionCountError
-} = storeToRefs(configStore)
+const { config: appConfig, isLoading: isConfigLoading } = storeToRefs(configStore)
 
 // The touch overlay dock only applies when the master overlay toggle (managed
 // in Settings) is on. `overlay.enabled` is part of the workflow-config allowlist,
 // so it is present after the onMounted fetchWorkflowConfig() call.
 const overlayEnabled = computed(() => appConfig.value?.overlay?.enabled === true)
 
-const mediaSelection = reactive({
-  subdirectory: '',
-  date_from: '',
-  date_to: '',
-  location_filter: '',
-  tags_filter: ''
-})
-
-const selectionMessage = ref('')
-const isApplyingSelection = ref(false)
 const isSavingShuffle = ref(false)
 const isShuffleModeMenuOpen = ref(false)
 const shuffleModeMenuRef = ref<HTMLElement | null>(null)
@@ -77,13 +52,6 @@ const isMediaOverlayPinned = ref(false)
 const isMediaInfoOpen = ref(false)
 const imageLoadFailures = ref<Record<string, number>>({})
 const videoPosterFailures = ref<Record<string, boolean>>({})
-const locationSearch = ref('')
-const locationSearchResults = ref<LocationOption[]>([])
-const isLocationSearchLoading = ref(false)
-const tagSearch = ref('')
-let selectionCountTimer: number | undefined
-let locationSearchTimer: number | undefined
-const TAG_SEARCH_THRESHOLD = 100
 const MAX_IMAGE_AUTO_RETRIES = 2
 
 const shuffleModes = [
@@ -123,69 +91,11 @@ const handleDocumentKeydown = (event: KeyboardEvent) => {
 
 onMounted(() => {
   void configStore.fetchWorkflowConfig()
-  void configStore.fetchFilterOptions()
   document.addEventListener('click', handleDocumentClick)
   document.addEventListener('keydown', handleDocumentKeydown)
 })
 
-watch(
-  [
-    () => appConfig.value?.model?.subdirectory || '',
-    () => appConfig.value?.model?.date_from || '',
-    () => appConfig.value?.model?.date_to || '',
-    () => appConfig.value?.model?.location_filter || '',
-    () => appConfig.value?.model?.tags_filter || ''
-  ],
-  ([subdirectory, dateFrom, dateTo, locationFilter, tagsFilter]) => {
-    mediaSelection.subdirectory = subdirectory
-    mediaSelection.date_from = dateFrom
-    mediaSelection.date_to = dateTo
-    mediaSelection.location_filter = locationFilter
-    mediaSelection.tags_filter = tagsFilter
-  },
-  { immediate: true }
-)
-
-const selectionCountPayload = () => ({
-  subdirectory: mediaSelection.subdirectory,
-  date_from: mediaSelection.date_from,
-  date_to: mediaSelection.date_to,
-  location_filter: mediaSelection.location_filter,
-  tags_filter: mediaSelection.tags_filter
-})
-
-const refreshSelectionCount = async () => {
-  await configStore.fetchSelectionCount(selectionCountPayload())
-}
-
-const scheduleSelectionCountRefresh = () => {
-  if (selectionCountTimer !== undefined) {
-    window.clearTimeout(selectionCountTimer)
-  }
-  selectionCountTimer = window.setTimeout(() => {
-    void refreshSelectionCount()
-  }, 300)
-}
-
-watch(
-  () => [
-    mediaSelection.subdirectory,
-    mediaSelection.date_from,
-    mediaSelection.date_to,
-    mediaSelection.location_filter,
-    mediaSelection.tags_filter
-  ],
-  scheduleSelectionCountRefresh,
-  { immediate: true }
-)
-
 onBeforeUnmount(() => {
-  if (selectionCountTimer !== undefined) {
-    window.clearTimeout(selectionCountTimer)
-  }
-  if (locationSearchTimer !== undefined) {
-    window.clearTimeout(locationSearchTimer)
-  }
   document.removeEventListener('click', handleDocumentClick)
   document.removeEventListener('keydown', handleDocumentKeydown)
 })
@@ -431,215 +341,6 @@ const deletePair = (target: 'left' | 'right' | 'both') => {
   showPairDeleteDialog.value = false
 }
 
-const applyMediaSelection = async () => {
-  isApplyingSelection.value = true
-  selectionMessage.value = ''
-  try {
-    const nextModelConfig = {
-      subdirectory: mediaSelection.subdirectory,
-      date_from: mediaSelection.date_from,
-      date_to: mediaSelection.date_to,
-      location_filter: mediaSelection.location_filter,
-      tags_filter: mediaSelection.tags_filter
-    }
-    await configStore.saveWorkflowConfig({
-      model: nextModelConfig
-    })
-    await configStore.fetchFilterOptions()
-    await refreshSelectionCount()
-    playerStore.sendCommand('REQUEST_STATE')
-    selectionMessage.value = t('remote.mediaSelection.applied')
-  } catch (error) {
-    console.error(error)
-    selectionMessage.value = t('remote.mediaSelection.failed')
-  } finally {
-    isApplyingSelection.value = false
-    window.setTimeout(() => {
-      selectionMessage.value = ''
-    }, 3000)
-  }
-}
-
-const clearMediaSelection = () => {
-  mediaSelection.subdirectory = ''
-  mediaSelection.date_from = ''
-  mediaSelection.date_to = ''
-  mediaSelection.location_filter = ''
-  mediaSelection.tags_filter = ''
-}
-
-const quoteFilterTerm = (term: string) => {
-  const trimmed = term.trim()
-  const sanitized = trimmed.replace(/"/g, '')
-  return /\s|[()]/.test(sanitized) || /^(AND|OR|NOT)$/i.test(sanitized)
-    ? `"${sanitized}"`
-    : sanitized
-}
-
-type FilterJoiner = 'AND' | 'OR'
-
-type FilterPart = {
-  joiner: FilterJoiner | null
-  term: string
-}
-
-const parseSimpleFilterExpression = (expression: string) => {
-  const text = expression.trim()
-  const parts: FilterPart[] = []
-  let pendingJoiner: FilterJoiner | null = null
-  let phraseParts: string[] = []
-  let simple = true
-  let index = 0
-
-  const flushPhrase = () => {
-    if (!phraseParts.length) return
-    parts.push({
-      joiner: parts.length === 0 ? null : pendingJoiner,
-      term: phraseParts.join(' ').trim()
-    })
-    pendingJoiner = null
-    phraseParts = []
-  }
-
-  while (index < text.length && simple) {
-    while (index < text.length && /\s/.test(text[index])) index += 1
-    if (index >= text.length) break
-
-    if (text[index] === '(' || text[index] === ')') {
-      simple = false
-      break
-    }
-
-    let token: string
-    let wasQuoted = false
-    if (text[index] === '"') {
-      wasQuoted = true
-      index += 1
-      const start = index
-      while (index < text.length && text[index] !== '"') index += 1
-      if (index >= text.length) {
-        simple = false
-        break
-      }
-      token = text.slice(start, index)
-      index += 1
-    } else {
-      const start = index
-      while (index < text.length && !/\s|[()]/.test(text[index])) index += 1
-      token = text.slice(start, index)
-    }
-
-    const upperToken = token.toUpperCase()
-    if (!wasQuoted && upperToken === 'NOT') {
-      simple = false
-      break
-    }
-
-    if (!wasQuoted && (upperToken === 'AND' || upperToken === 'OR')) {
-      if (!phraseParts.length) {
-        simple = false
-        break
-      }
-      flushPhrase()
-      pendingJoiner = upperToken as FilterJoiner
-      continue
-    }
-
-    phraseParts.push(token)
-  }
-
-  flushPhrase()
-
-  if (pendingJoiner !== null) {
-    simple = false
-  }
-
-  return { parts, simple }
-}
-
-const normalizeFilterTerm = (term: string) => term.trim().replace(/^"([^"]*)"$/, '$1')
-
-const serializeFilterParts = (parts: FilterPart[]) => {
-  return parts
-    .map((part, partIndex) => {
-      const prefix = partIndex === 0 ? '' : `${part.joiner || 'OR'} `
-      return `${prefix}${quoteFilterTerm(part.term)}`
-    })
-    .join(' ')
-}
-
-const appendFilterTerm = (expression: string, term: string, joiner: FilterJoiner) => {
-  const current = expression.trim()
-  return current ? `${current} ${joiner} ${term}` : term
-}
-
-const filterContainsTerm = (expression: string, term: string) => {
-  const parsed = parseSimpleFilterExpression(expression)
-  const normalizedTerm = normalizeFilterTerm(term)
-  return parsed.simple && parsed.parts.some(part => part.term === normalizedTerm)
-}
-
-const toggleFilterTerm = (expression: string, term: string, joiner: FilterJoiner) => {
-  const parsed = parseSimpleFilterExpression(expression)
-  const normalizedTerm = normalizeFilterTerm(term)
-
-  if (!parsed.simple) {
-    return appendFilterTerm(expression, term, joiner)
-  }
-
-  if (!parsed.parts.some(part => part.term === normalizedTerm)) {
-    return appendFilterTerm(expression, term, joiner)
-  }
-
-  const nextParts = parsed.parts.filter(part => part.term !== normalizedTerm)
-  if (nextParts.length) {
-    nextParts[0].joiner = null
-  }
-  return serializeFilterParts(nextParts)
-}
-
-const removeSimpleFilterTerm = (expression: string, term: string) => {
-  const parsed = parseSimpleFilterExpression(expression)
-  if (!parsed.simple) return expression
-  const nextParts = parsed.parts.filter(part => part.term !== term)
-  if (nextParts.length) {
-    nextParts[0].joiner = null
-  }
-  return serializeFilterParts(nextParts)
-}
-
-const setLocationFilter = (location: string, event?: MouseEvent) => {
-  const value = quoteFilterTerm(location)
-  const joiner = event?.shiftKey ? 'AND' : 'OR'
-  mediaSelection.location_filter = toggleFilterTerm(mediaSelection.location_filter, value, joiner)
-}
-
-const setTagFilter = (tag: string, event?: MouseEvent) => {
-  const value = quoteFilterTerm(tag)
-  const joiner = event?.shiftKey ? 'AND' : 'OR'
-  mediaSelection.tags_filter = toggleFilterTerm(mediaSelection.tags_filter, value, joiner)
-}
-
-const selectedLocationTerms = computed(() => {
-  const parsed = parseSimpleFilterExpression(mediaSelection.location_filter)
-  return parsed.simple ? parsed.parts.map(part => part.term) : []
-})
-
-const selectedTagTerms = computed(() => {
-  const parsed = parseSimpleFilterExpression(mediaSelection.tags_filter)
-  return parsed.simple ? parsed.parts.map(part => part.term) : []
-})
-
-const useTagSearch = computed(() => filterOptions.value.tags.length > TAG_SEARCH_THRESHOLD)
-
-const visibleTagOptions = computed(() => {
-  const tags = filterOptions.value.tags || []
-  if (!useTagSearch.value) return tags
-  const query = tagSearch.value.trim().toLowerCase()
-  if (query.length < 2) return []
-  return tags.filter(tag => tag.toLowerCase().includes(query)).slice(0, 25)
-})
-
 const selectedMediaLocation = computed(() => {
   return selectedMediaItem.value?.location
 })
@@ -662,52 +363,6 @@ const closeExpandedPanel = () => {
 const toggleMediaOverlay = () => {
   isMediaOverlayPinned.value = !isMediaOverlayPinned.value
 }
-
-const updateLocationSearch = async () => {
-  const query = locationSearch.value.trim()
-  if (query.length < 2) {
-    locationSearchResults.value = []
-    return
-  }
-  isLocationSearchLoading.value = true
-  try {
-    locationSearchResults.value = await configStore.searchLocationOptions(query, 25)
-  } catch (error) {
-    console.error(error)
-    locationSearchResults.value = []
-  } finally {
-    isLocationSearchLoading.value = false
-  }
-}
-
-watch(locationSearch, () => {
-  if (locationSearchTimer !== undefined) {
-    window.clearTimeout(locationSearchTimer)
-  }
-  locationSearchTimer = window.setTimeout(() => {
-    void updateLocationSearch()
-  }, 250)
-})
-
-const formatCount = (value: number) => Number(value || 0).toLocaleString()
-
-const selectionCountLabel = computed(() => {
-  if (isSelectionCountLoading.value) return t('remote.mediaSelection.countLoading')
-  if (selectionCountError.value) return t('remote.mediaSelection.countError')
-  return t('remote.mediaSelection.countBadge', {
-    selected: formatCount(selectionCount.value.selected_count),
-    total: formatCount(selectionCount.value.total_count)
-  })
-})
-
-const selectionCountTitle = computed(() => {
-  const scope = selectionCount.value.scope_label || t('remote.mediaSelection.allFolders')
-  return t('remote.mediaSelection.countTitle', { scope })
-})
-
-const filterHelpText = computed(() => {
-  return `${t('remote.mediaSelection.filterHelp')} ${t('remote.mediaSelection.filterExamples')}`
-})
 
 // Computed properties for safe access
 const fileNameFor = (media: MediaItem | null) => {
@@ -1120,24 +775,13 @@ const metadataFields = computed(() => {
                       v-if="currentMediaTags.length"
                       class="flex overflow-x-auto hide-scrollbar space-x-2 mt-3 pb-1 pointer-events-auto"
                     >
-                      <button
+                      <span
                         v-for="tag in currentMediaTags"
                         :key="tag"
-                        type="button"
-                        :aria-pressed="
-                          filterContainsTerm(mediaSelection.tags_filter, quoteFilterTerm(tag))
-                        "
-                        :title="t('remote.mediaSelection.chipTitle')"
-                        :class="[
-                          'whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md transition-colors focus:outline-none focus:ring-2 focus:ring-white/70',
-                          filterContainsTerm(mediaSelection.tags_filter, quoteFilterTerm(tag))
-                            ? 'border-sky-300 bg-sky-500/90'
-                            : 'border-white/15 bg-white/20 hover:bg-white/30'
-                        ]"
-                        @click.stop="setTagFilter(tag, $event)"
+                        class="whitespace-nowrap rounded-full border border-white/15 bg-white/20 px-2.5 py-1 text-xs font-semibold text-white backdrop-blur-md"
                       >
                         {{ tag }}
-                      </button>
+                      </span>
                     </div>
                   </div>
                 </div>
@@ -1350,284 +994,6 @@ const metadataFields = computed(() => {
 
       <!-- Right Column: Metadata & Controls -->
       <div class="xl:col-span-5 flex flex-col space-y-6">
-        <!-- Media Selection Card -->
-        <div
-          class="overflow-hidden rounded-lg border border-gray-200 bg-white shadow-sm dark:border-gray-700 dark:bg-gray-800"
-        >
-          <div
-            class="px-6 py-5 border-b border-gray-100 dark:border-gray-700/50 flex items-center justify-between"
-          >
-            <div class="flex items-center space-x-3 min-w-0">
-              <div class="p-2 bg-sky-50 dark:bg-sky-500/10 rounded-lg">
-                <FunnelIcon class="w-5 h-5 text-sky-600 dark:text-sky-400" />
-              </div>
-              <div class="min-w-0">
-                <h3 class="text-lg font-bold text-gray-900 dark:text-white tracking-tight truncate">
-                  {{ t('remote.mediaSelection.title') }}
-                </h3>
-                <div class="mt-1 flex items-center gap-1">
-                  <span
-                    class="inline-flex items-center rounded-full border border-sky-100 bg-sky-50 px-2 py-0.5 text-xs font-semibold text-sky-700 dark:border-sky-500/20 dark:bg-sky-500/10 dark:text-sky-300"
-                    :title="selectionCountTitle"
-                  >
-                    {{ selectionCountLabel }}
-                  </span>
-                  <HelperText :text="selectionCountTitle" />
-                </div>
-              </div>
-            </div>
-            <button
-              type="button"
-              class="p-2 rounded-lg text-gray-400 hover:text-gray-700 hover:bg-gray-100 dark:hover:text-gray-200 dark:hover:bg-gray-700/50 transition-colors focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-              :title="t('remote.mediaSelection.clear')"
-              @click="clearMediaSelection"
-            >
-              <XMarkIcon class="w-5 h-5" />
-            </button>
-          </div>
-
-          <div class="p-6 space-y-6">
-            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <label class="space-y-2 sm:col-span-2">
-                <span
-                  class="text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                  >{{ t('remote.mediaSelection.subdirectory') }}</span
-                >
-                <select
-                  v-model="mediaSelection.subdirectory"
-                  class="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 px-3 py-2.5 text-sm font-medium text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                >
-                  <option value="">{{ t('remote.mediaSelection.allFolders') }}</option>
-                  <option
-                    v-for="folder in filterOptions.subdirectories"
-                    :key="folder"
-                    :value="folder"
-                  >
-                    {{ folder }}
-                  </option>
-                </select>
-              </label>
-
-              <label class="space-y-2">
-                <span
-                  class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                >
-                  <CalendarDaysIcon class="w-4 h-4" />
-                  {{ t('remote.mediaSelection.dateFrom') }}
-                </span>
-                <input
-                  v-model="mediaSelection.date_from"
-                  type="date"
-                  class="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 px-3 py-2.5 text-sm font-medium text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                />
-              </label>
-
-              <label class="space-y-2">
-                <span
-                  class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                >
-                  <CalendarDaysIcon class="w-4 h-4" />
-                  {{ t('remote.mediaSelection.dateTo') }}
-                </span>
-                <input
-                  v-model="mediaSelection.date_to"
-                  type="date"
-                  class="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 px-3 py-2.5 text-sm font-medium text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                />
-              </label>
-            </div>
-
-            <div class="space-y-4">
-              <div class="space-y-3">
-                <label class="space-y-2 block">
-                  <span
-                    class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                  >
-                    <MapPinIcon class="w-4 h-4" />
-                    {{ t('remote.mediaSelection.location') }}
-                    <HelperText :text="filterHelpText" mode="dialog" />
-                  </span>
-                  <textarea
-                    v-model="mediaSelection.location_filter"
-                    rows="2"
-                    class="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 px-3 py-2.5 text-sm font-medium text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                  ></textarea>
-                </label>
-                <div v-if="selectedLocationTerms.length" class="flex flex-wrap gap-2">
-                  <button
-                    v-for="location in selectedLocationTerms"
-                    :key="location"
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-full border border-sky-600 bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                    :title="t('remote.mediaSelection.removeLocation')"
-                    @click="
-                      mediaSelection.location_filter = removeSimpleFilterTerm(
-                        mediaSelection.location_filter,
-                        location
-                      )
-                    "
-                  >
-                    {{ location }}
-                    <XMarkIcon class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <label class="relative block">
-                  <MagnifyingGlassIcon
-                    class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
-                  />
-                  <input
-                    v-model="locationSearch"
-                    type="search"
-                    :placeholder="t('remote.mediaSelection.searchLocations')"
-                    class="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-500/50 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-100"
-                  />
-                </label>
-                <div class="min-h-8">
-                  <p
-                    v-if="locationSearch.trim().length > 0 && locationSearch.trim().length < 2"
-                    class="text-xs text-gray-500 dark:text-gray-400"
-                  >
-                    {{ t('remote.mediaSelection.searchMore') }}
-                  </p>
-                  <p
-                    v-else-if="isLocationSearchLoading"
-                    class="text-xs text-gray-500 dark:text-gray-400"
-                  >
-                    {{ t('remote.mediaSelection.searching') }}
-                  </p>
-                  <div
-                    v-else-if="locationSearchResults.length"
-                    class="flex max-h-32 flex-wrap gap-2 overflow-y-auto pr-1 custom-scrollbar"
-                  >
-                    <button
-                      v-for="location in locationSearchResults"
-                      :key="location.value"
-                      type="button"
-                      :aria-pressed="
-                        filterContainsTerm(
-                          mediaSelection.location_filter,
-                          quoteFilterTerm(location.value)
-                        )
-                      "
-                      :title="t('remote.mediaSelection.chipTitle')"
-                      :class="[
-                        'px-2.5 py-1 rounded-full text-xs font-semibold transition-colors border',
-                        filterContainsTerm(
-                          mediaSelection.location_filter,
-                          quoteFilterTerm(location.value)
-                        )
-                          ? 'bg-sky-600 text-white border-sky-600'
-                          : 'bg-white dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-sky-400'
-                      ]"
-                      @click="setLocationFilter(location.value, $event)"
-                    >
-                      {{ location.value }}
-                      <span class="ml-1 opacity-70">{{ formatCount(location.count) }}</span>
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              <div class="space-y-3">
-                <label class="space-y-2 block">
-                  <span
-                    class="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wide text-gray-500 dark:text-gray-400"
-                  >
-                    <TagIcon class="w-4 h-4" />
-                    {{ t('remote.mediaSelection.tags') }}
-                    <HelperText :text="filterHelpText" mode="dialog" />
-                  </span>
-                  <textarea
-                    v-model="mediaSelection.tags_filter"
-                    rows="2"
-                    class="w-full rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 px-3 py-2.5 text-sm font-medium text-gray-900 dark:text-gray-100 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                  ></textarea>
-                </label>
-                <div v-if="selectedTagTerms.length" class="flex flex-wrap gap-2">
-                  <button
-                    v-for="tag in selectedTagTerms"
-                    :key="tag"
-                    type="button"
-                    class="inline-flex items-center gap-1 rounded-full border border-sky-600 bg-sky-600 px-2.5 py-1 text-xs font-semibold text-white transition-colors hover:bg-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/50"
-                    :title="t('remote.mediaSelection.removeTag')"
-                    @click="
-                      mediaSelection.tags_filter = removeSimpleFilterTerm(
-                        mediaSelection.tags_filter,
-                        tag
-                      )
-                    "
-                  >
-                    {{ tag }}
-                    <XMarkIcon class="h-3.5 w-3.5" />
-                  </button>
-                </div>
-                <label v-if="useTagSearch" class="relative block">
-                  <MagnifyingGlassIcon
-                    class="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400"
-                  />
-                  <input
-                    v-model="tagSearch"
-                    type="search"
-                    :placeholder="t('remote.mediaSelection.searchTags')"
-                    class="w-full rounded-xl border border-gray-200 bg-white py-2.5 pl-9 pr-3 text-sm font-medium text-gray-900 focus:outline-none focus:ring-2 focus:ring-sky-500/50 dark:border-gray-700 dark:bg-gray-900/50 dark:text-gray-100"
-                  />
-                </label>
-                <div
-                  v-if="visibleTagOptions.length"
-                  class="flex max-h-32 flex-wrap gap-2 overflow-y-auto pr-1 custom-scrollbar"
-                >
-                  <button
-                    v-for="tag in visibleTagOptions"
-                    :key="tag"
-                    type="button"
-                    :aria-pressed="
-                      filterContainsTerm(mediaSelection.tags_filter, quoteFilterTerm(tag))
-                    "
-                    :title="t('remote.mediaSelection.chipTitle')"
-                    :class="[
-                      'px-2.5 py-1 rounded-full text-xs font-semibold transition-colors border',
-                      filterContainsTerm(mediaSelection.tags_filter, quoteFilterTerm(tag))
-                        ? 'bg-sky-600 text-white border-sky-600'
-                        : 'bg-white dark:bg-gray-900/50 text-gray-600 dark:text-gray-300 border-gray-200 dark:border-gray-700 hover:border-sky-400'
-                    ]"
-                    @click="setTagFilter(tag, $event)"
-                  >
-                    {{ tag }}
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-              <button
-                type="button"
-                :disabled="isApplyingSelection || isConfigLoading"
-                class="inline-flex items-center justify-center px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white text-sm font-bold transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-500/50"
-                @click="applyMediaSelection"
-              >
-                <CheckIcon class="w-4 h-4 mr-2" />
-                {{
-                  isApplyingSelection
-                    ? t('remote.mediaSelection.applying')
-                    : t('remote.mediaSelection.apply')
-                }}
-              </button>
-            </div>
-
-            <StatusBanner
-              v-if="configError"
-              tone="danger"
-              :title="t('remote.mediaSelection.unavailableTitle')"
-              :message="t('remote.mediaSelection.unavailable')"
-            />
-            <StatusBanner
-              v-else-if="selectionMessage"
-              :tone="selectionMessage === t('remote.mediaSelection.failed') ? 'danger' : 'success'"
-              :message="selectionMessage"
-            />
-          </div>
-        </div>
-
         <OverlayPanel v-if="overlayEnabled" />
       </div>
     </div>
