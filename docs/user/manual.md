@@ -438,8 +438,9 @@ justification settings.
 Settings Apply prefers live component reloads. Renderer settings publish an
 in-process renderer config update; MQTT reconnects when `mqtt.*` changes; the
 media monitor reloads `pic_dir`, link-following, and media extensions; GPIO
-inputs reconfigure in place; `viewer.max_software_decode_resolution` and
-`viewer.video_fit_display` affect future GStreamer video starts; and
+inputs reconfigure in place; `viewer.max_software_decode_resolution`,
+`viewer.video_presenter` and `viewer.video_fit_display` affect future
+GStreamer video starts; and
 `viewer.display_hdmi` retargets display-power commands. `viewer.display_hdmi`
 defaults to `auto`, which uses the output the compositor reports (the first
 enabled one, for example `DSI-2` on the Touch Display 2); an install that still
@@ -927,8 +928,21 @@ page also records VLC comparison results from issue #680. VLC is only a
 diagnostic reference there; Picframe's next-generation runtime continues to use
 GStreamer.
 
-On Wayland, Picframe hosts video playback in a borderless GTK4 window using
-`gtk4paintablesink`; GTK4 presentation is required. Raspberry Pi/labwc uses a
+On Wayland, Picframe presents video through `waylandsink` by default
+(`viewer.video_presenter: wayland`). Decoded frames go straight to the
+compositor, which gives smooth hardware playback on a Raspberry Pi 5. The video
+is always shown fullscreen, phone clips with a rotation tag are shown upright,
+and videos that do not fill the screen get plain black bars: there is no blurred
+backdrop and no `PAUSED` label over the video. `viewer.video_fit_display`
+stretches the video to fill the screen instead.
+
+Set `viewer.video_presenter` to `gtk` to use the older GTK4 window described
+next, which supports the blurred backdrop, custom display rectangles and the
+pause label but plays HEVC far more slowly. Picframe also uses the GTK4 window
+when Wayland or `waylandsink` is not available.
+
+With the GTK presenter, Picframe hosts video playback in a borderless GTK4
+window using `gtk4paintablesink`; GTK4 presentation is required. Raspberry Pi/labwc uses a
 transparent fixed GTK4 host for fullscreen plain videos so pause status can be
 drawn above the live video. Inset or custom video rectangles use an opaque
 fixed host, with the cached first frame behind the live paintable when a
