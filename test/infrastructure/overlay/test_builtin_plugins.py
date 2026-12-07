@@ -288,3 +288,19 @@ def test_clock_plugin_analog_uses_flex_wrapper_not_fixed_size() -> None:
     assert "min(calc(var(--w) * 0.9), calc(var(--h) * 0.9))" not in html, (
         "analog must not keep the old fixed-size SVG sizing that clipped the face (#760)"
     )
+
+
+def test_shared_plugin_files_are_not_listed_as_a_plugin() -> None:
+    """The ``_shared`` directory holds files several plugins load (the
+    on-screen keyboard); it has no manifest, so it is never a dock plugin."""
+    assert (_BUILTIN_PLUGINS_DIR / "_shared" / "keyboard.js").is_file()
+    ids = {d.id for d in PluginLoader(_BUILTIN_PLUGINS_DIR).list_plugins()}
+    assert "_shared" not in ids
+
+
+def test_wifi_plugin_uses_the_shared_keyboard() -> None:
+    html = (_BUILTIN_PLUGINS_DIR / "wifi" / "index.html").read_text(encoding="utf-8")
+    assert '<script src="../_shared/keyboard.js"></script>' in html
+    assert "PicframeKeyboard.create(" in html
+    # The keyboard lives in one place only.
+    assert "qwertyuiop" not in html

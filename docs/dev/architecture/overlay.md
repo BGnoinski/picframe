@@ -402,6 +402,17 @@ init (code/manifest updates propagate) while **user-created** plugin dirs are
 preserved. Per-plugin user config lives in `config.db3`, so overwriting built-in
 code is safe.
 
+Files used by more than one built-in plugin live in
+`overlay_plugins/_shared/` and are copied the same way. The directory has no
+`plugin.json`, so `PluginLoader` never lists it. Today it holds `keyboard.js`,
+the on-screen keyboard of the Wi-Fi and Settings panels; a plugin loads it with
+`<script src="../_shared/keyboard.js"></script>`. A classic script from a
+sibling `file://` directory loads in the overlay (only `type="module"` scripts
+are blocked under `file://`), and the worker already allows file access from
+file URLs. The script defines `window.PicframeKeyboard.create(container,
+{maxLength, onChange})`, which returns `value()`, `setValue()` and `clear()`;
+`frontend/src/overlay/plugin-keyboard.test.ts` runs it in happy-dom.
+
 ## 9. Frontend overlay shell
 
 The overlay shell is a **second Vite multi-page build**

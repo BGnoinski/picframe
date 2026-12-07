@@ -62,12 +62,6 @@
       display: flex; align-items: center; overflow: hidden; white-space: pre; font-family: ui-monospace, monospace;
     }
     .pf-wifi__password--empty { color: var(--muted); font-family: inherit; }
-    .pf-wifi__keyboard { margin-top: 20px; display: flex; flex-direction: column; gap: 10px; }
-    .pf-wifi__row { display: flex; gap: 8px; justify-content: center; }
-    .pf-wifi__row button { flex: 1; min-width: 0; padding: 0; min-height: 76px; font-size: 32px; }
-    .pf-wifi__row button.wide { flex: 1.6; font-size: 24px; }
-    .pf-wifi__row button.space { flex: 4; font-size: 24px; }
-    .pf-wifi__row button.on { background: var(--key-active); }
     .pf-wifi__actions { display: flex; gap: 16px; margin-top: auto; padding-top: 20px; }
     .pf-wifi__actions button { flex: 1; min-height: 80px; }
   </style>
@@ -100,13 +94,15 @@
       <div class="pf-wifi__password" id="password"></div>
       <button type="button" id="reveal">Show</button>
     </div>
-    <div class="pf-wifi__keyboard" id="keyboard"></div>
+    <div id="keyboard"></div>
     <div class="pf-wifi__actions">
       <button type="button" id="cancel">Cancel</button>
       <button type="button" class="pf-wifi__primary" id="connect">Connect</button>
     </div>
   </div>
 
+  <!-- The on-screen keyboard is shared with the Settings panel. -->
+  <script src="../_shared/keyboard.js"></script>
   <script>
     (function () {
       "use strict";
@@ -121,8 +117,6 @@
       // A countdown shows for this last stretch so the close is not a surprise.
       var CLOSE_WARNING_MS = 10000;
       var MAX_PASSWORD = 63;
-      var LETTERS = ["1234567890", "qwertyuiop", "asdfghjkl", "zxcvbnm"];
-      var SYMBOLS = ["1234567890", "!@#$%^&*()", "-_=+[]{};:", "'\",.<>/?\\|`~"];
       // The shell replays the last cached answer into a freshly loaded panel,
       // so ids carry a per-load prefix that a stale answer cannot match.
       var idPrefix = "wifi-" + Date.now().toString(36) + "-";
@@ -133,8 +127,6 @@
       var target = null;
       var password = "";
       var revealed = false;
-      var shift = false;
-      var symbols = false;
       var busy = false;
 
       var statusEl = document.getElementById("status");
@@ -147,7 +139,10 @@
       var joinTitle = document.getElementById("joinTitle");
       var passwordEl = document.getElementById("password");
       var revealBtn = document.getElementById("reveal");
-      var keyboardEl = document.getElementById("keyboard");
+      var keyboard = window.PicframeKeyboard.create(document.getElementById("keyboard"), {
+        maxLength: MAX_PASSWORD,
+        onChange: function (value) { password = value; renderPassword(); }
+      });
       var connectBtn = document.getElementById("connect");
       var refreshBtn = document.getElementById("refresh");
 
@@ -365,15 +360,13 @@
         target = network;
         password = "";
         revealed = false;
-        shift = false;
-        symbols = false;
+        keyboard.clear();
         if (!network.secured) {
           connect();
           return;
         }
         joinTitle.textContent = "Join " + network.ssid;
         renderPassword();
-        renderKeyboard();
         showView(joinView);
       }
 
@@ -389,57 +382,6 @@
         connectBtn.disabled = busy || password.length === 0;
       }
 
-      function key(label, onPress, extraClass) {
-        var btn = document.createElement("button");
-        btn.type = "button";
-        btn.textContent = label;
-        if (extraClass) btn.className = extraClass;
-        btn.addEventListener("click", onPress);
-        return btn;
-      }
-
-      function type(ch) {
-        if (password.length >= MAX_PASSWORD) return;
-        password += ch;
-        if (shift && !symbols) { shift = false; renderKeyboard(); }
-        renderPassword();
-      }
-
-      function renderKeyboard() {
-        keyboardEl.innerHTML = "";
-        var rows = symbols ? SYMBOLS : LETTERS;
-        rows.forEach(function (chars, index) {
-          var row = document.createElement("div");
-          row.className = "pf-wifi__row";
-          if (index === rows.length - 1) {
-            row.appendChild(key(symbols ? "abc" : "Shift", function () {
-              if (symbols) { symbols = false; } else { shift = !shift; }
-              renderKeyboard();
-            }, "wide" + (shift && !symbols ? " on" : "")));
-          }
-          chars.split("").forEach(function (ch) {
-            var out = shift && !symbols ? ch.toUpperCase() : ch;
-            row.appendChild(key(out, function () { type(out); }));
-          });
-          if (index === rows.length - 1) {
-            row.appendChild(key("Del", function () {
-              password = password.slice(0, -1);
-              renderPassword();
-            }, "wide"));
-          }
-          keyboardEl.appendChild(row);
-        });
-        var bottom = document.createElement("div");
-        bottom.className = "pf-wifi__row";
-        bottom.appendChild(key(symbols ? "abc" : "#+=", function () {
-          symbols = !symbols;
-          shift = false;
-          renderKeyboard();
-        }, "wide"));
-        bottom.appendChild(key("Space", function () { type(" "); }, "space"));
-        keyboardEl.appendChild(bottom);
-      }
-
       function connect() {
         if (busy || !target) return;
         busy = true;
@@ -452,7 +394,7 @@
           busy = false;
           refreshBtn.disabled = false;
           if (result.ok) {
-            password = "";
+            keyboard.clear();
             applyStatus(result.data);
             showView(listView);
             refresh();
@@ -472,7 +414,7 @@
       document.addEventListener("keydown", armIdleClose, true);
       document.getElementById("cancel").addEventListener("click", function () {
         if (busy) return;
-        password = "";
+        keyboard.clear();
         target = null;
         showView(listView);
       });
