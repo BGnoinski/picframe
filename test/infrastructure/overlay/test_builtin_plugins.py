@@ -288,3 +288,41 @@ def test_clock_plugin_analog_uses_flex_wrapper_not_fixed_size() -> None:
     assert "min(calc(var(--w) * 0.9), calc(var(--h) * 0.9))" not in html, (
         "analog must not keep the old fixed-size SVG sizing that clipped the face (#760)"
     )
+
+
+def test_shared_plugin_files_are_not_listed_as_a_plugin() -> None:
+    """The ``_shared`` directory holds files several plugins load (the
+    on-screen keyboard); it has no manifest, so it is never a dock plugin."""
+    assert (_BUILTIN_PLUGINS_DIR / "_shared" / "keyboard.js").is_file()
+    ids = {d.id for d in PluginLoader(_BUILTIN_PLUGINS_DIR).list_plugins()}
+    assert "_shared" not in ids
+
+
+def test_wifi_plugin_uses_the_shared_keyboard() -> None:
+    html = (_BUILTIN_PLUGINS_DIR / "wifi" / "index.html").read_text(encoding="utf-8")
+    assert '<script src="../_shared/keyboard.js"></script>' in html
+    assert "PicframeKeyboard.create(" in html
+    # The keyboard lives in one place only.
+    assert "qwertyuiop" not in html
+
+
+def test_settings_plugin_is_an_interactive_persistent_panel() -> None:
+    settings = next(
+        d for d in PluginLoader(_BUILTIN_PLUGINS_DIR).list_plugins() if d.id == "settings"
+    )
+    assert settings.name == "Settings"
+    assert settings.default_display_mode == "persistent"
+    assert (Path(settings.directory) / "icon.svg").is_file()
+
+
+def test_settings_plugin_html_uses_the_settings_channel_and_shared_keyboard() -> None:
+    html = (_BUILTIN_PLUGINS_DIR / "settings" / "index.html").read_text(encoding="utf-8")
+    assert '<script src="../_shared/keyboard.js"></script>' in html
+    assert 'type: "picframe:settings"' in html
+    assert 'data.key === "settings"' in html
+    assert 'type: "picframe:close"' in html
+    # The page names settings; it never writes config keys itself.
+    for key in ("ingest_enabled", "time_delay", "mat_images", "blur_edges", "http."):
+        assert key not in html, key
+    for setting in ("slide_seconds", "picture_fit", "clock_format", "uploads", "upload_auth"):
+        assert f'"{setting}"' in html, setting

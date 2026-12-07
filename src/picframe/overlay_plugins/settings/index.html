@@ -1,0 +1,533 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Picframe Settings</title>
+  <style>
+    :root { --fg: #f8fafc; --bg: rgba(15,23,42,0.92); --muted: rgba(248,250,252,0.65); --accent: #38bdf8; --danger: #f87171; --ok: #4ade80; --key: rgba(248,250,252,0.12); --key-active: rgba(56,189,248,0.45); }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    /* Scale mode: the shell lays this iframe out at the 800x1040 design size
+       from the manifest and zooms it, so everything is sized in design pixels.
+       Touch targets stay at least 64px tall at scale 1. Same look as the
+       Wi-Fi panel. */
+    html, body { height: 100%; }
+    body {
+      background: var(--bg); color: var(--fg); backdrop-filter: blur(6px);
+      font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+      font-size: 28px; overflow: hidden; border-radius: 16px;
+      -webkit-user-select: none; user-select: none;
+      display: flex; flex-direction: column; padding: 28px;
+    }
+    button {
+      font: inherit; color: inherit; background: var(--key); border: 0; border-radius: 12px;
+      min-height: 64px; padding: 0 24px; touch-action: manipulation;
+    }
+    button:active { background: var(--key-active); }
+    button:disabled { opacity: 0.4; }
+    button.pf-set__primary { background: var(--accent); color: #0f172a; font-weight: 700; }
+    button.pf-set__danger { color: var(--danger); }
+    .pf-set__header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+    .pf-set__title { font-size: 40px; font-weight: 700; }
+    .pf-set__closing { flex: 1; text-align: right; color: var(--muted); font-size: 22px; line-height: 1.25; }
+    .pf-set__closing[hidden] { display: none; }
+    .pf-set__status { margin-top: 12px; color: var(--muted); min-height: 36px; }
+    .pf-set__status--ok { color: var(--ok); }
+    .pf-set__status--error { color: var(--danger); }
+    .pf-set__view { display: none; flex: 1; flex-direction: column; min-height: 0; margin-top: 12px; }
+    .pf-set__view--active { display: flex; }
+    .pf-set__scroll { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+    .pf-set__section { padding: 18px 0; border-bottom: 1px solid rgba(248,250,252,0.12); }
+    .pf-set__section:last-child { border-bottom: 0; }
+    .pf-set__label { font-weight: 700; }
+    .pf-set__note { color: var(--muted); font-size: 22px; margin-top: 6px; }
+    .pf-set__note:empty { display: none; }
+    .pf-set__choices { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+    .pf-set__choices button { flex: 1 1 0; min-width: 120px; padding: 0 12px; font-size: 24px; }
+    .pf-set__choices--stack button { flex-basis: 100%; text-align: left; padding: 0 20px; }
+    .pf-set__choices button.pf-set__chosen { background: var(--accent); color: #0f172a; font-weight: 700; }
+    .pf-set__upload { display: flex; align-items: center; gap: 20px; margin-top: 12px; }
+    .pf-set__upload[hidden] { display: none; }
+    .pf-set__addresses { flex: 1; min-width: 0; color: var(--muted); font-size: 24px; }
+    .pf-set__address { font-family: monospace; color: inherit; word-break: break-all; }
+    .pf-set__qr { margin: 0; flex: none; text-align: center; color: var(--muted); font-size: 20px; }
+    .pf-set__qr[hidden] { display: none; }
+    .pf-set__qr canvas { display: block; margin: 0 auto 6px; border-radius: 8px; }
+    .pf-set__row { display: flex; gap: 10px; margin-top: 12px; }
+    .pf-set__row button { flex: 1; }
+    .pf-set__row[hidden], .pf-set__sub[hidden] { display: none; }
+    .pf-set__sub { margin-top: 16px; }
+    .pf-set__pw-title { font-size: 34px; font-weight: 700; }
+    .pf-set__field {
+      width: 100%; min-height: 72px; margin-top: 14px; padding: 0 20px; border-radius: 12px;
+      background: rgba(0,0,0,0.35); display: flex; align-items: center; text-align: left;
+      overflow: hidden; white-space: pre; font-family: ui-monospace, monospace;
+    }
+    .pf-set__field--empty { color: var(--muted); font-family: inherit; }
+    .pf-set__field--active { outline: 3px solid var(--accent); }
+    .pf-set__actions { display: flex; gap: 16px; margin-top: auto; padding-top: 20px; }
+    .pf-set__actions button { flex: 1; min-height: 80px; }
+  </style>
+</head>
+<body>
+  <div class="pf-set__header">
+    <div class="pf-set__title">Settings</div>
+    <div class="pf-set__closing" id="closing" hidden></div>
+    <button type="button" id="close">Close</button>
+  </div>
+  <div class="pf-set__status" id="status">Loading settings...</div>
+
+  <div class="pf-set__view pf-set__view--active" id="mainView">
+    <div class="pf-set__scroll">
+      <div class="pf-set__section">
+        <div class="pf-set__label">Change pictures every</div>
+        <div class="pf-set__choices" id="slideChoices"></div>
+        <div class="pf-set__note" id="slideNote"></div>
+      </div>
+
+      <div class="pf-set__section">
+        <div class="pf-set__label">Picture fit</div>
+        <div class="pf-set__choices pf-set__choices--stack" id="fitChoices"></div>
+        <div class="pf-set__note" id="fitNote"></div>
+      </div>
+
+      <div class="pf-set__section">
+        <div class="pf-set__label">Clock</div>
+        <div class="pf-set__choices" id="clockChoices"></div>
+      </div>
+
+      <div class="pf-set__section">
+        <div class="pf-set__label">Photo uploads from phones</div>
+        <div class="pf-set__choices" id="uploadChoices"></div>
+        <div class="pf-set__upload" id="upload" hidden>
+          <div class="pf-set__addresses" id="addresses"></div>
+          <figure class="pf-set__qr" id="qr" hidden>
+            <canvas id="qrCanvas"></canvas>
+            <figcaption>Scan to upload</figcaption>
+          </figure>
+        </div>
+      </div>
+
+      <div class="pf-set__section">
+        <div class="pf-set__label">Web password</div>
+        <div class="pf-set__note" id="passwordNote"></div>
+        <div class="pf-set__row">
+          <button type="button" id="setPassword">Set password</button>
+          <button type="button" class="pf-set__danger" id="clearPassword">Turn off</button>
+        </div>
+        <div class="pf-set__row" id="clearConfirm" hidden>
+          <button type="button" id="clearCancel">Keep it</button>
+          <button type="button" class="pf-set__primary" id="clearYes">Turn off password</button>
+        </div>
+        <div class="pf-set__sub" id="uploadAuth" hidden>
+          <div class="pf-set__label">Ask for the password to upload</div>
+          <div class="pf-set__choices" id="uploadAuthChoices"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="pf-set__view" id="passwordView">
+    <div class="pf-set__pw-title" id="passwordTitle">Set web password</div>
+    <button type="button" class="pf-set__field" id="newField"></button>
+    <button type="button" class="pf-set__field" id="confirmField"></button>
+    <div class="pf-set__row">
+      <button type="button" id="reveal">Show</button>
+    </div>
+    <div id="keyboard"></div>
+    <div class="pf-set__actions">
+      <button type="button" id="pwCancel">Cancel</button>
+      <button type="button" class="pf-set__primary" id="pwSave">Save</button>
+    </div>
+  </div>
+
+  <!-- The on-screen keyboard is shared with the Wi-Fi panel. -->
+  <script src="../_shared/keyboard.js"></script>
+  <script>
+    (function () {
+      "use strict";
+      // Requests go to the overlay shell as { type: "picframe:settings", ... };
+      // the shell relays them to the frame only when they come from this
+      // plugin. Answers arrive as { type: "picframe:data", key: "settings" }.
+      // The frame decides which settings and values are allowed; this page
+      // only names them.
+      var QR_SIZE = 200;
+      var REQUEST_TIMEOUT_MS = 20000;
+      // Close after a minute without a touch, with a countdown for the last
+      // ten seconds, like the Wi-Fi panel.
+      var IDLE_CLOSE_MS = 60000;
+      var CLOSE_WARNING_MS = 10000;
+      var MAX_PASSWORD = 64;
+      var FIT_CHOICES = [
+        { value: "blur", label: "Whole picture, blurred edges" },
+        { value: "crop", label: "Fill the screen and crop" },
+        { value: "mat", label: "Mat frame" }
+      ];
+      var PROTECTION_TEXT = {
+        settings: "On. The web Settings page asks for it.",
+        site: "On. The whole web page asks for it."
+      };
+      // The shell replays the last cached answer into a freshly loaded panel,
+      // so ids carry a per-load prefix that a stale answer cannot match.
+      var idPrefix = "settings-" + Date.now().toString(36) + "-";
+      var pending = {};
+      var nextId = 1;
+      var busy = false;
+      var settings = null;
+
+      var statusEl = document.getElementById("status");
+      var mainView = document.getElementById("mainView");
+      var passwordView = document.getElementById("passwordView");
+
+      function request(name, extra, callback) {
+        var id = idPrefix + (nextId++);
+        var timer = setTimeout(function () {
+          delete pending[id];
+          callback({ ok: false, error: "The frame did not answer. Try again." });
+        }, REQUEST_TIMEOUT_MS);
+        pending[id] = function (result) { clearTimeout(timer); callback(result); };
+        var message = { type: "picframe:settings", request_id: id, request: name };
+        Object.keys(extra || {}).forEach(function (k) { message[k] = extra[k]; });
+        window.parent.postMessage(message, "*");
+      }
+
+      function setStatus(text, tone) {
+        statusEl.textContent = text;
+        statusEl.className = "pf-set__status" + (tone ? " pf-set__status--" + tone : "");
+      }
+
+      // Sends one request, keeps the panel open while it runs, and redraws
+      // with the settings the frame sends back.
+      function send(name, extra, doneText, onOk) {
+        if (busy) return;
+        busy = true;
+        render();
+        setStatus("Saving...");
+        request(name, extra, function (result) {
+          busy = false;
+          if (result.ok) {
+            settings = result.data;
+            setStatus(doneText, "ok");
+            if (onOk) onOk();
+          } else {
+            setStatus(result.error || "The frame could not change the setting.", "error");
+          }
+          render();
+        });
+      }
+
+      function change(setting, value, doneText) {
+        send("set", { setting: setting, value: value }, doneText);
+      }
+
+      // --- Idle close with countdown (same behaviour as the Wi-Fi panel) ---
+
+      function closePanel() {
+        window.parent.postMessage({ type: "picframe:close" }, "*");
+      }
+
+      var closingEl = document.getElementById("closing");
+      var idleTimer = null;
+      var countdownTimer = null;
+      var closeAt = 0;
+
+      function stopCountdown() {
+        clearInterval(countdownTimer);
+        countdownTimer = null;
+        closingEl.hidden = true;
+      }
+
+      function showCountdown() {
+        var left = closeAt - Date.now();
+        if (left <= 0) {
+          stopCountdown();
+          closePanel();
+          return;
+        }
+        closingEl.innerHTML = "";
+        closingEl.appendChild(document.createTextNode("Closing in " + Math.ceil(left / 1000) + "s"));
+        closingEl.appendChild(document.createElement("br"));
+        closingEl.appendChild(document.createTextNode("Tap to keep open"));
+        closingEl.hidden = false;
+      }
+
+      function armIdleClose() {
+        clearTimeout(idleTimer);
+        stopCountdown();
+        closeAt = Date.now() + IDLE_CLOSE_MS;
+        idleTimer = setTimeout(function () {
+          if (busy) {
+            armIdleClose();
+            return;
+          }
+          showCountdown();
+          countdownTimer = setInterval(showCountdown, 250);
+        }, IDLE_CLOSE_MS - CLOSE_WARNING_MS);
+      }
+
+      // --- Main view ---
+
+      function choices(container, options, current, onPick) {
+        container.innerHTML = "";
+        options.forEach(function (option) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = option.label;
+          btn.disabled = busy;
+          if (option.value === current) btn.className = "pf-set__chosen";
+          btn.addEventListener("click", function () {
+            if (option.value !== current) onPick(option.value, option.label);
+          });
+          container.appendChild(btn);
+        });
+      }
+
+      function durationLabel(seconds) {
+        if (seconds < 60) return seconds + " s";
+        var minutes = seconds / 60;
+        if (minutes === Math.floor(minutes)) return minutes + " min";
+        return Math.floor(minutes) + " min " + Math.round(seconds - Math.floor(minutes) * 60) + " s";
+      }
+
+      function onOff(container, current, onPick) {
+        choices(container, [{ value: true, label: "On" }, { value: false, label: "Off" }], current, onPick);
+      }
+
+      function uploadUrl(host, port) {
+        return "http://" + host + (port && port !== 80 ? ":" + port : "") + "/upload";
+      }
+
+      // Draws the QR code rows sent by the frame ("1" dark, "0" light) with
+      // the white quiet zone phone cameras need around it.
+      function renderQr(rows) {
+        var qrEl = document.getElementById("qr");
+        if (!rows || !rows.length) {
+          qrEl.hidden = true;
+          return;
+        }
+        var canvas = document.getElementById("qrCanvas");
+        var quiet = 4;
+        var total = rows.length + quiet * 2;
+        var module = Math.max(1, Math.floor(QR_SIZE / total));
+        var size = module * total;
+        canvas.width = size;
+        canvas.height = size;
+        var context = canvas.getContext("2d");
+        context.fillStyle = "#ffffff";
+        context.fillRect(0, 0, size, size);
+        context.fillStyle = "#000000";
+        rows.forEach(function (row, y) {
+          for (var x = 0; x < row.length; x++) {
+            if (row.charAt(x) === "1") {
+              context.fillRect((x + quiet) * module, (y + quiet) * module, module, module);
+            }
+          }
+        });
+        qrEl.hidden = false;
+      }
+
+      function renderUpload() {
+        var uploadEl = document.getElementById("upload");
+        var addressesEl = document.getElementById("addresses");
+        var info = settings.upload || {};
+        uploadEl.hidden = !settings.uploads;
+        addressesEl.innerHTML = "";
+        if (!settings.uploads) return;
+        var hosts = [info.hostname, info.ip_address].filter(Boolean);
+        if (!hosts.length) {
+          addressesEl.textContent = "Connect the frame to Wi-Fi to upload from a phone.";
+        }
+        hosts.forEach(function (host, index) {
+          var line = document.createElement("div");
+          line.appendChild(document.createTextNode(index === 0 ? "Upload photos at " : "or "));
+          var url = document.createElement("span");
+          url.className = "pf-set__address";
+          url.textContent = uploadUrl(host, info.web_port);
+          line.appendChild(url);
+          addressesEl.appendChild(line);
+        });
+        renderQr(info.upload_qr);
+      }
+
+      function renderPasswordSection() {
+        var on = Boolean(settings.password_set);
+        document.getElementById("passwordNote").textContent = on
+          ? (PROTECTION_TEXT[settings.protection] || "On.")
+          : "Off. Anyone on your network can open the web Settings page.";
+        var setBtn = document.getElementById("setPassword");
+        setBtn.textContent = on ? "Change password" : "Set password";
+        setBtn.disabled = busy;
+        var clearBtn = document.getElementById("clearPassword");
+        clearBtn.hidden = !on;
+        clearBtn.disabled = busy;
+        if (!on) document.getElementById("clearConfirm").hidden = true;
+        document.getElementById("clearYes").disabled = busy;
+        document.getElementById("uploadAuth").hidden = !on || settings.protection !== "settings";
+        onOff(document.getElementById("uploadAuthChoices"), Boolean(settings.upload_auth), function (value) {
+          change("upload_auth", value, value ? "Uploads now ask for the password." : "Uploads no longer ask for the password.");
+        });
+      }
+
+      function render() {
+        if (!settings) return;
+        var slideOptions = (settings.slide_seconds_choices || []).map(function (seconds) {
+          return { value: seconds, label: durationLabel(seconds) };
+        });
+        choices(document.getElementById("slideChoices"), slideOptions, settings.slide_seconds, function (value, label) {
+          change("slide_seconds", value, "Pictures now change every " + label + ".");
+        });
+        var preset = slideOptions.some(function (o) { return o.value === settings.slide_seconds; });
+        document.getElementById("slideNote").textContent = preset
+          ? ""
+          : "Now: every " + durationLabel(settings.slide_seconds) + " (set on the web Settings page).";
+
+        choices(document.getElementById("fitChoices"), FIT_CHOICES, settings.picture_fit, function (value, label) {
+          change("picture_fit", value, "Picture fit: " + label + ".");
+        });
+        document.getElementById("fitNote").textContent = settings.picture_fit === "custom"
+          ? "Now: Custom (set on the web Settings page). Pick one to replace it."
+          : "";
+
+        choices(document.getElementById("clockChoices"), [
+          { value: "12h", label: "12-hour" },
+          { value: "24h", label: "24-hour" }
+        ], settings.clock_format, function (value, label) {
+          change("clock_format", value, "Clock: " + label + ".");
+        });
+
+        onOff(document.getElementById("uploadChoices"), Boolean(settings.uploads), function (value) {
+          change("uploads", value, value ? "Photo uploads are on." : "Photo uploads are off.");
+        });
+        renderUpload();
+        renderPasswordSection();
+      }
+
+      // --- Password view ---
+
+      var newField = document.getElementById("newField");
+      var confirmField = document.getElementById("confirmField");
+      var revealBtn = document.getElementById("reveal");
+      var saveBtn = document.getElementById("pwSave");
+      var values = { newField: "", confirmField: "" };
+      var activeField = "newField";
+      var revealed = false;
+      var keyboard = window.PicframeKeyboard.create(document.getElementById("keyboard"), {
+        maxLength: MAX_PASSWORD,
+        onChange: function (value) { values[activeField] = value; renderFields(); }
+      });
+
+      function renderField(el, id, placeholder) {
+        var value = values[id];
+        if (!value) {
+          el.textContent = placeholder;
+          el.className = "pf-set__field pf-set__field--empty";
+        } else {
+          el.textContent = revealed ? value : new Array(value.length + 1).join("*");
+          el.className = "pf-set__field";
+        }
+        if (id === activeField) el.className += " pf-set__field--active";
+      }
+
+      function renderFields() {
+        renderField(newField, "newField", "New password");
+        renderField(confirmField, "confirmField", "Type it again");
+        revealBtn.textContent = revealed ? "Hide" : "Show";
+        saveBtn.disabled = busy || !values.newField || !values.confirmField;
+      }
+
+      function focusField(id) {
+        activeField = id;
+        keyboard.setValue(values[id]);
+        renderFields();
+      }
+
+      function showView(view) {
+        mainView.classList.toggle("pf-set__view--active", view === mainView);
+        passwordView.classList.toggle("pf-set__view--active", view === passwordView);
+      }
+
+      function openPasswordView() {
+        if (busy) return;
+        values.newField = "";
+        values.confirmField = "";
+        revealed = false;
+        document.getElementById("passwordTitle").textContent =
+          settings && settings.password_set ? "Change web password" : "Set web password";
+        focusField("newField");
+        setStatus("Type the new password twice.");
+        showView(passwordView);
+      }
+
+      function leavePasswordView() {
+        values.newField = "";
+        values.confirmField = "";
+        keyboard.clear();
+        showView(mainView);
+      }
+
+      function savePassword() {
+        if (busy) return;
+        if (values.newField !== values.confirmField) {
+          setStatus("The two passwords do not match. Try again.", "error");
+          values.confirmField = "";
+          focusField("confirmField");
+          return;
+        }
+        send("set_password", { password: values.newField }, "Web password saved.", leavePasswordView);
+        renderFields();
+      }
+
+      newField.addEventListener("click", function () { focusField("newField"); });
+      confirmField.addEventListener("click", function () { focusField("confirmField"); });
+      revealBtn.addEventListener("click", function () { revealed = !revealed; renderFields(); });
+      saveBtn.addEventListener("click", savePassword);
+      document.getElementById("pwCancel").addEventListener("click", function () {
+        if (busy) return;
+        leavePasswordView();
+        setStatus("");
+      });
+
+      document.getElementById("setPassword").addEventListener("click", openPasswordView);
+      document.getElementById("clearPassword").addEventListener("click", function () {
+        document.getElementById("clearConfirm").hidden = false;
+      });
+      document.getElementById("clearCancel").addEventListener("click", function () {
+        document.getElementById("clearConfirm").hidden = true;
+      });
+      document.getElementById("clearYes").addEventListener("click", function () {
+        send("clear_password", null, "Web password turned off.", function () {
+          document.getElementById("clearConfirm").hidden = true;
+        });
+      });
+      document.getElementById("close").addEventListener("click", closePanel);
+      // Any touch, click or key press inside the panel restarts the countdown.
+      document.addEventListener("pointerdown", armIdleClose, true);
+      document.addEventListener("keydown", armIdleClose, true);
+
+      window.addEventListener("message", function (event) {
+        var data = event.data || {};
+        if (data.type === "picframe:data" && data.key === "settings" && data.value) {
+          var handler = pending[data.value.request_id];
+          if (handler) {
+            delete pending[data.value.request_id];
+            handler(data.value);
+          }
+        }
+      });
+
+      armIdleClose();
+      busy = true;
+      request("status", null, function (result) {
+        busy = false;
+        if (result.ok) {
+          settings = result.data;
+          setStatus("");
+          render();
+        } else {
+          setStatus(result.error || "Could not read the settings.", "error");
+        }
+      });
+    })();
+  </script>
+</body>
+</html>

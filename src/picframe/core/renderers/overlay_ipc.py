@@ -43,6 +43,22 @@ NETWORK_REQUEST_SCAN = "scan"
 NETWORK_REQUEST_CONNECT = "connect"
 NETWORK_REQUESTS = (NETWORK_REQUEST_STATUS, NETWORK_REQUEST_SCAN, NETWORK_REQUEST_CONNECT)
 
+# Requests the built-in Settings plugin may send through the shell bridge. Only
+# the plugin with this id may use the channel. ``set`` changes one of the fixed
+# settings in :mod:`picframe.core.services.frame_settings`; the plugin names
+# the setting, never a config key.
+SETTINGS_PLUGIN_ID = "settings"
+SETTINGS_REQUEST_STATUS = "status"
+SETTINGS_REQUEST_SET = "set"
+SETTINGS_REQUEST_SET_PASSWORD = "set_password"
+SETTINGS_REQUEST_CLEAR_PASSWORD = "clear_password"
+SETTINGS_REQUESTS = (
+    SETTINGS_REQUEST_STATUS,
+    SETTINGS_REQUEST_SET,
+    SETTINGS_REQUEST_SET_PASSWORD,
+    SETTINGS_REQUEST_CLEAR_PASSWORD,
+)
+
 
 @dataclass(frozen=True)
 class OverlayIpcMessage:
@@ -137,6 +153,23 @@ class NetworkResultCommand(OverlayIpcMessage):
     data: Any = None
     error: str = ""
     type: str = field(default="network_result", init=False)
+
+
+@dataclass(frozen=True)
+class SettingsResultCommand(OverlayIpcMessage):
+    """Return the result of a :class:`SettingsRequestEvent` to the worker.
+
+    The worker forwards it to the Settings plugin as ``picframe:data`` with the
+    key ``settings``. ``data`` is the settings snapshot plus the upload page
+    address; it never contains the web password.
+    """
+
+    request_id: str
+    request: str
+    ok: bool
+    data: Any = None
+    error: str = ""
+    type: str = field(default="settings_result", init=False)
 
 
 @dataclass(frozen=True)
@@ -268,6 +301,23 @@ class NetworkRequestEvent(OverlayIpcMessage):
     type: str = field(default="network_request", init=False)
 
 
+@dataclass(frozen=True)
+class SettingsRequestEvent(OverlayIpcMessage):
+    """A request from the built-in Settings plugin.
+
+    ``request`` is one of :data:`SETTINGS_REQUESTS`. ``setting`` and ``value``
+    are only used by ``set`` and ``password`` only by ``set_password``; the
+    password is excluded from ``repr`` so it never reaches a log line.
+    """
+
+    request_id: str
+    request: str
+    setting: str = ""
+    value: Any = None
+    password: str = field(default="", repr=False)
+    type: str = field(default="settings_request", init=False)
+
+
 _COMMAND_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "set_opacity": SetOpacityCommand,
     "set_config": SetConfigCommand,
@@ -275,6 +325,7 @@ _COMMAND_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "media_changed": MediaChangedCommand,
     "playback_state_changed": PlaybackStateChangedCommand,
     "network_result": NetworkResultCommand,
+    "settings_result": SettingsResultCommand,
     "shutdown": ShutdownCommand,
 }
 
@@ -285,6 +336,7 @@ _EVENT_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "visible_plugins_changed": VisiblePluginsChangedEvent,
     "on_screen_plugins_changed": OnScreenPluginsChangedEvent,
     "network_request": NetworkRequestEvent,
+    "settings_request": SettingsRequestEvent,
 }
 
 

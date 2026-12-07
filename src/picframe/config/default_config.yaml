@@ -3,9 +3,11 @@
 # UI labels and help text live in the frontend locale files.
 viewer:
   # Edge-fill rendering for photos that do not match the display aspect ratio.
+  # With blur_edges on (the default) the whole photo is shown and the leftover
+  # space is filled with a blurred, zoomed copy of it instead of a mat or bars.
   blur_amount: 12
   blur_zoom: 1.0
-  blur_edges: false
+  blur_edges: true
   edge_alpha: 0.5
   fps: 20.0
   background:
@@ -27,7 +29,7 @@ viewer:
   text_x_margin: 100
   text_y_margin: 0
   # false crops media to fill the display; true keeps the full image visible.
-  fit: false
+  fit: true
   # true stretches video to the display; false preserves video aspect ratio.
   video_fit_display: false
   show_text_on_video: false
@@ -53,8 +55,9 @@ viewer:
   use_glx: false
   use_sdl2: true
   # Settings-only. false disables, true mats all images, a number mats images
-  # whose aspect ratio differs from the display by more than this threshold.
-  mat_images: 0.01
+  # whose aspect ratio differs from the display by more than this threshold
+  # (0.01 was the previous default). Off by default; blur_edges takes over.
+  mat_images: false
   mat_type: null
   outer_mat_color: null
   inner_mat_color: null
@@ -226,6 +229,7 @@ overlay:
   - clock
   - meta
   - wifi
+  - settings
   # Which plugins are currently expanded on screen (multi-widget, #752). A list
   # so several widgets can show at once; an empty list = dock only.
   visible_plugins:

@@ -41,6 +41,8 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
     NETWORK_REQUESTS,
+    SETTINGS_PLUGIN_ID,
+    SETTINGS_REQUESTS,
     WIFI_PLUGIN_ID,
     InputEvent,
     MediaChangedCommand,
@@ -54,6 +56,8 @@ from picframe.core.renderers.overlay_ipc import (
     ReloadCommand,
     SetConfigCommand,
     SetOpacityCommand,
+    SettingsRequestEvent,
+    SettingsResultCommand,
     ShutdownCommand,
     VisiblePluginsChangedEvent,
     parse_overlay_ipc_message,
@@ -263,6 +267,18 @@ class OverlayWorker:
             self._push_plugin_data_to_shell(
                 WIFI_PLUGIN_ID,
                 "network",
+                {
+                    "request_id": command.request_id,
+                    "request": command.request,
+                    "ok": command.ok,
+                    "data": command.data,
+                    "error": command.error,
+                },
+            )
+        elif isinstance(command, SettingsResultCommand):
+            self._push_plugin_data_to_shell(
+                SETTINGS_PLUGIN_ID,
+                "settings",
                 {
                     "request_id": command.request_id,
                     "request": command.request,
@@ -501,6 +517,26 @@ class OverlayWorker:
                 str(data.get("ssid") or ""),
                 str(data.get("password") or ""),
             )
+        elif action == "__settings":
+            # A request from the built-in Settings plugin, relayed by the
+            # shell. Only that plugin may use the channel and only for the
+            # known requests. The value must be a plain JSON scalar; which
+            # settings and values are allowed is decided in the main process
+            # (frame_settings). The password is never logged.
+            request = str(data.get("request", ""))
+            if data.get("plugin") != SETTINGS_PLUGIN_ID or request not in SETTINGS_REQUESTS:
+                logger.warning("Overlay bridge: dropped settings request %r", request)
+                return
+            value = data.get("value")
+            if not isinstance(value, (bool, int, float, str)):
+                value = None
+            self.emit_settings_request(
+                str(data.get("request_id", "")),
+                request,
+                str(data.get("setting") or ""),
+                value,
+                str(data.get("password") or ""),
+            )
         elif action == "__request_config":
             # The boot handshake: the shell asks for its initial config. Logging
             # this is the one journal line that proves the JS bridge reached
@@ -695,6 +731,29 @@ class OverlayWorker:
         self._send_event(
             NetworkRequestEvent(
                 request_id=request_id, request=request, ssid=ssid, password=password
+            )
+        )
+
+    def emit_settings_request(
+        self,
+        request_id: str,
+        request: str,
+        setting: str = "",
+        value: Any = None,
+        password: str = "",
+    ) -> None:
+        """Forward a Settings plugin request to the main process.
+
+        The main process answers with a :class:`SettingsResultCommand`, which
+        :meth:`handle_command` pushes back to the plugin.
+        """
+        self._send_event(
+            SettingsRequestEvent(
+                request_id=request_id,
+                request=request,
+                setting=setting,
+                value=value,
+                password=password,
             )
         )
 

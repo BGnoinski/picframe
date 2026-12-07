@@ -647,7 +647,7 @@ describe('OverlayShell - Wi-Fi plugin network relay', () => {
     post(frameWindow('wifi'), { type: 'picframe:close' })
     expect(panel('wifi')).toBeNull()
     expect(panel('other')).not.toBeNull()
-    expect(root.classList.contains('pf-root--wifi-open')).toBe(false)
+    expect(root.classList.contains('pf-root--panel-open')).toBe(false)
     expect(send).toHaveBeenCalledWith({ action: '__set_visible_plugins', plugins: ['other'] })
   })
 
@@ -685,13 +685,13 @@ describe('OverlayShell - Wi-Fi panel takes touches and closes on an outside tap'
     showPlugins(['wifi', 'clock'])
     expect(panel('wifi')?.classList.contains('pf-plugin-panel--interactive')).toBe(true)
     expect(panel('clock')?.classList.contains('pf-plugin-panel--interactive')).toBe(false)
-    expect(root.classList.contains('pf-root--wifi-open')).toBe(true)
+    expect(root.classList.contains('pf-root--panel-open')).toBe(true)
   })
 
   it('does not flag the root when the wifi panel is closed', () => {
     showPlugins(['clock'])
     expect(panel('wifi')).toBeNull()
-    expect(root.classList.contains('pf-root--wifi-open')).toBe(false)
+    expect(root.classList.contains('pf-root--panel-open')).toBe(false)
   })
 
   it('closes the wifi panel on a veil tap and persists the change', () => {
@@ -699,7 +699,7 @@ describe('OverlayShell - Wi-Fi panel takes touches and closes on an outside tap'
     veil().dispatchEvent(new Event('pointerdown'))
     expect(panel('wifi')).toBeNull()
     expect(panel('clock')).not.toBeNull()
-    expect(root.classList.contains('pf-root--wifi-open')).toBe(false)
+    expect(root.classList.contains('pf-root--panel-open')).toBe(false)
     expect(send).toHaveBeenCalledWith({
       action: '__set_visible_plugins',
       plugins: ['clock']

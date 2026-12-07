@@ -243,7 +243,7 @@ class FilesystemValidateResponse(BaseModel):
 class ViewerConfig(BaseModel):
     blur_amount: int = 12
     blur_zoom: float = 1.0
-    blur_edges: bool = False
+    blur_edges: bool = True
     edge_alpha: float = 0.5
     fps: float = 20.0
     background: list[Any] = Field(default_factory=lambda: [0.2, 0.2, 0.3, 1.0])
@@ -260,7 +260,7 @@ class ViewerConfig(BaseModel):
     text_opacity: float = 1.0
     text_x_margin: int = 100
     text_y_margin: int = 0
-    fit: bool = False
+    fit: bool = True
     video_fit_display: bool = False
     show_text_on_video: bool = False
     max_software_decode_resolution: str = "1280x720"
@@ -276,7 +276,7 @@ class ViewerConfig(BaseModel):
     display_off_time: str = "22:00"
     use_glx: bool = False
     use_sdl2: bool = True
-    mat_images: bool | float | str = 0.01
+    mat_images: bool | float | str = False
     mat_type: str | None = None
     outer_mat_color: str | None = None
     inner_mat_color: str | None = None
@@ -540,7 +540,9 @@ class OverlayConfig(BaseModel):
     enabled: bool = True
     backend: Literal["webkit"] = "webkit"
     plugin_dir: str = "~/.picframe/overlay-plugins"
-    enabled_plugins: list[str] = Field(default_factory=lambda: ["clock", "meta", "wifi"])
+    enabled_plugins: list[str] = Field(
+        default_factory=lambda: ["clock", "meta", "wifi", "settings"]
+    )
     visible_plugins: list[str] = Field(default_factory=lambda: ["clock"])
     enabled_input_types: list[str] = Field(default_factory=lambda: ["touch", "mouse", "keyboard"])
     key_bindings: OverlayKeyBindings = Field(default_factory=OverlayKeyBindings)

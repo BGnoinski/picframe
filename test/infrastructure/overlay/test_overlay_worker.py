@@ -27,6 +27,7 @@ from picframe.core.renderers.overlay_ipc import (
     ReloadCommand,
     SetConfigCommand,
     SetOpacityCommand,
+    SettingsResultCommand,
     ShutdownCommand,
 )
 from picframe.infrastructure.overlay.overlay_worker import (
@@ -1617,5 +1618,124 @@ def test_handle_network_result_pushes_to_wifi_plugin(monkeypatch: pytest.MonkeyP
             "wifi",
             "network",
             {"request_id": "r1", "request": "status", "ok": False, "data": None, "error": "boom"},
+        )
+    ]
+
+
+def test_handle_bridge_message_settings_request_emits_event(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = make_worker()
+    emitted: list[tuple[str, str, str, Any, str]] = []
+    monkeypatch.setattr(
+        worker,
+        "emit_settings_request",
+        lambda request_id, request, setting="", value=None, password="": emitted.append(
+            (request_id, request, setting, value, password)
+        ),
+    )
+    worker._handle_bridge_message(
+        {"action": "__settings", "plugin": "settings", "request_id": "s1", "request": "status"}
+    )
+    worker._handle_bridge_message(
+        {
+            "action": "__settings",
+            "plugin": "settings",
+            "request_id": "s2",
+            "request": "set",
+            "setting": "slide_seconds",
+            "value": 30,
+        }
+    )
+    worker._handle_bridge_message(
+        {
+            "action": "__settings",
+            "plugin": "settings",
+            "request_id": "s3",
+            "request": "set_password",
+            "password": "secret",
+        }
+    )
+    assert emitted == [
+        ("s1", "status", "", None, ""),
+        ("s2", "set", "slide_seconds", 30, ""),
+        ("s3", "set_password", "", None, "secret"),
+    ]
+
+
+def test_handle_bridge_message_settings_request_drops_non_scalar_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = make_worker()
+    emitted: list[Any] = []
+    monkeypatch.setattr(
+        worker,
+        "emit_settings_request",
+        lambda request_id, request, setting="", value=None, password="": emitted.append(value),
+    )
+    worker._handle_bridge_message(
+        {
+            "action": "__settings",
+            "plugin": "settings",
+            "request_id": "s1",
+            "request": "set",
+            "setting": "uploads",
+            "value": {"model": {"ingest_enabled": True}},
+        }
+    )
+    assert emitted == [None]
+
+
+def test_handle_bridge_message_settings_request_rejects_other_plugins(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = make_worker()
+    emitted: list[str] = []
+    monkeypatch.setattr(
+        worker, "emit_settings_request", lambda request_id, *args: emitted.append(request_id)
+    )
+    worker._handle_bridge_message(
+        {"action": "__settings", "plugin": "wifi", "request_id": "s1", "request": "status"}
+    )
+    worker._handle_bridge_message(
+        {"action": "__settings", "plugin": "settings", "request_id": "s2", "request": "reboot"}
+    )
+    worker._handle_bridge_message({"action": "__settings", "request_id": "s3", "request": "set"})
+    assert emitted == []
+
+
+def test_emit_settings_request_sends_event_on_connection() -> None:
+    worker = make_worker()
+    conn = MagicMock()
+    worker._conn = conn
+    worker.emit_settings_request("s1", "set", "clock_format", "12h")
+    sent = json.loads(conn.send.call_args[0][0])
+    assert sent == {
+        "type": "settings_request",
+        "request_id": "s1",
+        "request": "set",
+        "setting": "clock_format",
+        "value": "12h",
+        "password": "",
+    }
+
+
+def test_handle_settings_result_pushes_to_settings_plugin(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    worker = make_worker()
+    pushed: list[tuple[str, str, Any]] = []
+    monkeypatch.setattr(
+        worker,
+        "_push_plugin_data_to_shell",
+        lambda plugin_id, key, value: pushed.append((plugin_id, key, value)),
+    )
+    command = SettingsResultCommand(request_id="s1", request="status", ok=True, data={"a": 1})
+    assert worker.handle_command(command) is True
+    assert pushed == [
+        (
+            "settings",
+            "settings",
+            {"request_id": "s1", "request": "status", "ok": True, "data": {"a": 1}, "error": ""},
         )
     ]

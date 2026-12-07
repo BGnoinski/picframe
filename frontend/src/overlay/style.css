@@ -127,11 +127,11 @@ body {
   border: 0;
 }
 
-/* The Wi-Fi panel takes touches (network list, keyboard, buttons). While it
- * is open the panel layer is lifted above the veil (10) but stays below the
- * dock (20). #pf-content itself still ignores input, so taps outside the
- * panel fall through to the veil, which closes it. */
-.pf-root--wifi-open #pf-content {
+/* The Wi-Fi and Settings panels take touches (lists, keyboard, buttons).
+ * While one is open the panel layer is lifted above the veil (10) but stays
+ * below the dock (20). #pf-content itself still ignores input, so taps
+ * outside the panel fall through to the veil, which closes it. */
+.pf-root--panel-open #pf-content {
   z-index: 15;
 }
 

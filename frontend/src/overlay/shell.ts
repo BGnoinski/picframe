@@ -25,6 +25,7 @@ import {
   registerApplyPluginData,
   sendAction,
   sendNetworkRequest,
+  sendSettingsRequest,
   setOnScreenPlugins,
   setVisiblePlugins
 } from './bridge'
@@ -32,7 +33,7 @@ import { Dock } from './dock'
 import { readEnv } from './env'
 import { InputRouter } from './input'
 import { StateClient } from './state-client'
-import type { NetworkRequest } from './bridge'
+import type { NetworkRequest, SettingsRequest } from './bridge'
 import type {
   CurrentMedia,
   DisplayMode,
@@ -49,6 +50,26 @@ const PANEL_ID_PREFIX = 'pf-plugin-panel-'
 /** The only plugin allowed to send network requests through the bridge. */
 const WIFI_PLUGIN_ID = 'wifi'
 const NETWORK_REQUESTS: ReadonlyArray<NetworkRequest['request']> = ['status', 'scan', 'connect']
+/** The only plugin allowed to send settings requests through the bridge. */
+const SETTINGS_PLUGIN_ID = 'settings'
+const SETTINGS_REQUESTS: ReadonlyArray<SettingsRequest['request']> = [
+  'status',
+  'set',
+  'set_password',
+  'clear_password'
+]
+/** Built-in panels that take touches (lists, keyboards, buttons). Only one is
+ * open at a time; a tap outside an open one closes it. */
+const INTERACTIVE_PLUGIN_IDS: readonly string[] = [WIFI_PLUGIN_ID, SETTINGS_PLUGIN_ID]
+/** Root class while an interactive panel is open (lifts the panel layer). */
+const PANEL_OPEN_CLASS = 'pf-root--panel-open'
+
+/** A plain JSON scalar, the only kind of settings value the shell relays. */
+function settingsValue(value: unknown): boolean | number | string | null {
+  if (typeof value === 'boolean' || typeof value === 'string') return value
+  if (typeof value === 'number' && Number.isFinite(value)) return value
+  return null
+}
 
 export class OverlayShell {
   private readonly root: HTMLElement
@@ -118,8 +139,16 @@ export class OverlayShell {
         // optimistically (`togglePlugin`); the config round-trip reconciles it
         // (and refreshes the remote tab) once ConfigService persists + emits
         // `OverlayConfigChangedEvent`.
+        // Opening an interactive panel closes the one already open (they
+        // share the middle of the screen). `hidePlugins` re-enters this
+        // callback with the reduced list, which is the one that persists.
+        const openInteractive = pluginIds.filter(id => INTERACTIVE_PLUGIN_IDS.includes(id))
+        if (openInteractive.length > 1) {
+          this.dock.hidePlugins(openInteractive.slice(0, -1))
+          return
+        }
         setVisiblePlugins(pluginIds)
-        this.syncWifiPanel()
+        this.syncInteractivePanels()
         // #767: reveal the dock only — a plugin toggle must not un-hide or
         // reset the idle timers of unrelated auto-hidden panels. The toggled
         // plugin's panel is already mounted/removed by `render()`, so no panel
@@ -186,8 +215,9 @@ export class OverlayShell {
     // also wake the shell — the dock sits above the veil and would otherwise
     // swallow pointermove without resetting the idle timer.
     this.root.addEventListener('pointermove', this.onMouseMove)
-    // The built-in Wi-Fi plugin posts network requests to the shell; they are
-    // relayed to the worker only when they come from that plugin's iframe.
+    // The built-in Wi-Fi and Settings plugins post requests to the shell; each
+    // kind is relayed to the worker only when it comes from its own plugin's
+    // iframe.
     window.addEventListener('message', this.onPluginMessage)
     registerApplyConfig(config => this.applyConfig(config))
     // The worker pushes current-media payloads over the IPC bridge (the reliable
@@ -253,7 +283,7 @@ export class OverlayShell {
     // And the latest per-plugin data (clock extra-text file, #761).
     this.dock.setPluginDataProvider(() => this.pluginData)
     this.dock.applyConfig(config)
-    this.syncWifiPanel()
+    this.syncInteractivePanels()
     // #773 + #775: a config push (Remote toggle, Appearance timing change) must
     // not blanket-reveal auto-hidden sibling panels, and must not flash the
     // dock up on the frame. The dock's `togglePlugin` path already avoided the
@@ -476,23 +506,38 @@ export class OverlayShell {
   }
 
   /**
-   * Relay a `picframe:network` request from the built-in Wi-Fi plugin iframe
-   * to the worker. Messages from any other window (other plugins, the shell
-   * itself) are ignored. Bound as an arrow-function property so
+   * Relay requests from the built-in interactive plugins to the worker:
+   * `picframe:network` from the Wi-Fi plugin only, `picframe:settings` from
+   * the Settings plugin only, and `picframe:close` from either (it closes the
+   * sender's own panel). Messages from any other window (other plugins, the
+   * shell itself) are ignored. Bound as an arrow-function property so
    * `removeEventListener` in {@link destroy} can detach the exact same ref.
    */
   private readonly onPluginMessage = (e: MessageEvent): void => {
-    const data = e.data as Partial<NetworkRequest> & { type?: unknown }
+    const data = e.data as { type?: unknown } | null
     if (!data) return
-    if (data.type !== 'picframe:network' && data.type !== 'picframe:close') return
-    if (this.dock.pluginIdForWindow(e.source) !== WIFI_PLUGIN_ID) return
-    if (data.type === 'picframe:close') {
-      // The panel's Close button, or its inactivity timeout, asks to close it.
-      if (this.root.classList.contains('pf-root--wifi-open')) {
-        this.dock.togglePlugin(WIFI_PLUGIN_ID)
-      }
+    if (
+      data.type !== 'picframe:network' &&
+      data.type !== 'picframe:settings' &&
+      data.type !== 'picframe:close'
+    ) {
       return
     }
+    const sender = this.dock.pluginIdForWindow(e.source)
+    if (sender === null || !INTERACTIVE_PLUGIN_IDS.includes(sender)) return
+    if (data.type === 'picframe:close') {
+      // The panel's Close button, or its inactivity timeout, asks to close it.
+      this.dock.hidePlugins([sender])
+      return
+    }
+    if (data.type === 'picframe:network' && sender === WIFI_PLUGIN_ID) {
+      this.relayNetworkRequest(data as Partial<NetworkRequest>)
+    } else if (data.type === 'picframe:settings' && sender === SETTINGS_PLUGIN_ID) {
+      this.relaySettingsRequest(data as Partial<SettingsRequest>)
+    }
+  }
+
+  private relayNetworkRequest(data: Partial<NetworkRequest>): void {
     if (!data.request || !NETWORK_REQUESTS.includes(data.request)) return
     sendNetworkRequest(WIFI_PLUGIN_ID, {
       request_id: String(data.request_id ?? ''),
@@ -502,31 +547,47 @@ export class OverlayShell {
     })
   }
 
-  /**
-   * Plugin panels sit below the veil and ignore input, which suits display
-   * widgets but not the Wi-Fi panel: its network list, keyboard and buttons
-   * must take touches. While that panel is open, mark it interactive and flag
-   * the root so the panel layer is lifted above the veil. Taps outside the
-   * panel still fall through to the veil (see {@link onVeilPointerDown}).
-   * Called after every render path that can mount or remove the panel.
-   */
-  private syncWifiPanel(): void {
-    const panel = this.content.querySelector<HTMLElement>(
-      `#${CSS.escape(PANEL_ID_PREFIX + WIFI_PLUGIN_ID)}`
-    )
-    panel?.classList.add('pf-plugin-panel--interactive')
-    this.root.classList.toggle('pf-root--wifi-open', panel !== null)
+  /** Forward only the known request names and plain fields; the main process
+   * decides which settings and values are allowed. */
+  private relaySettingsRequest(data: Partial<SettingsRequest>): void {
+    if (!data.request || !SETTINGS_REQUESTS.includes(data.request)) return
+    sendSettingsRequest(SETTINGS_PLUGIN_ID, {
+      request_id: String(data.request_id ?? ''),
+      request: data.request,
+      setting: typeof data.setting === 'string' ? data.setting : '',
+      value: settingsValue(data.value),
+      password: typeof data.password === 'string' ? data.password : ''
+    })
   }
 
   /**
-   * Close the Wi-Fi panel when a tap lands outside it. The panel is lifted
-   * above the veil while open, so a veil pointerdown is always outside it.
-   * Bound as an arrow-function property so `removeEventListener` in
-   * {@link destroy} can detach the exact same ref.
+   * Plugin panels sit below the veil and ignore input, which suits display
+   * widgets but not the Wi-Fi and Settings panels: their lists, keyboards and
+   * buttons must take touches. While one is open, mark it interactive and flag
+   * the root so the panel layer is lifted above the veil. Taps outside the
+   * panel still fall through to the veil (see {@link onVeilPointerDown}).
+   * Called after every render path that can mount or remove a panel.
+   */
+  private syncInteractivePanels(): void {
+    let open = false
+    for (const id of INTERACTIVE_PLUGIN_IDS) {
+      const panel = this.content.querySelector<HTMLElement>(`#${CSS.escape(PANEL_ID_PREFIX + id)}`)
+      if (panel === null) continue
+      panel.classList.add('pf-plugin-panel--interactive')
+      open = true
+    }
+    this.root.classList.toggle(PANEL_OPEN_CLASS, open)
+  }
+
+  /**
+   * Close the open interactive panel when a tap lands outside it. The panel
+   * is lifted above the veil while open, so a veil pointerdown is always
+   * outside it. Bound as an arrow-function property so `removeEventListener`
+   * in {@link destroy} can detach the exact same ref.
    */
   private readonly onVeilPointerDown = (): void => {
-    if (!this.root.classList.contains('pf-root--wifi-open')) return
-    this.dock.togglePlugin(WIFI_PLUGIN_ID)
+    if (!this.root.classList.contains(PANEL_OPEN_CLASS)) return
+    this.dock.hidePlugins([...INTERACTIVE_PLUGIN_IDS])
   }
 
   /**

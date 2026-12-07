@@ -36,6 +36,22 @@ export interface NetworkRequest {
 }
 
 /**
+ * A request from the built-in Settings plugin. The shell relays it to the
+ * worker and the main process checks it against the fixed list of settings the
+ * touchscreen may change (`core/services/frame_settings.py`). The result comes
+ * back to the plugin as a `picframe:data` message with the key `settings`.
+ * `setting` and `value` are only used by `set`, `password` only by
+ * `set_password`.
+ */
+export interface SettingsRequest {
+  request_id: string
+  request: 'status' | 'set' | 'set_password' | 'clear_password'
+  setting?: string
+  value?: boolean | number | string | null
+  password?: string
+}
+
+/**
  * Payloads the shell posts to the native worker bridge
  * (`window.webkit.messageHandlers.picframe.postMessage`). Navigation /
  * danger-menu actions are bare `InputAction`s; the dock-driven
@@ -48,6 +64,7 @@ type BridgeSendPayload =
   | { action: '__set_visible_plugins'; plugins: string[] }
   | { action: '__set_on_screen_plugins'; plugins: string[] }
   | ({ action: '__network'; plugin: string } & NetworkRequest)
+  | ({ action: '__settings'; plugin: string } & SettingsRequest)
 
 interface PicframeBridge {
   send: (payload: BridgeSendPayload) => void
@@ -138,6 +155,21 @@ export function sendNetworkRequest(pluginId: string, request: NetworkRequest): v
     bridge.send({ action: '__network', plugin: pluginId, ...request })
   } catch (e) {
     console.warn('picframe bridge sendNetworkRequest failed', e)
+  }
+}
+
+/**
+ * Relay a request from the built-in Settings plugin to the worker.
+ *
+ * The worker only accepts it when `pluginId` is the Settings plugin; the shell
+ * has already checked that the message came from that plugin's iframe.
+ */
+export function sendSettingsRequest(pluginId: string, request: SettingsRequest): void {
+  const bridge = ensureBridge()
+  try {
+    bridge.send({ action: '__settings', plugin: pluginId, ...request })
+  } catch (e) {
+    console.warn('picframe bridge sendSettingsRequest failed', e)
   }
 }
 
