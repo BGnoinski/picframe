@@ -191,9 +191,9 @@ hardware_inputs:
 overlay:
   # WebKitGTK touch overlay + plugin system (#739). The overlay runs in its own
   # process (overlay_worker.py) mirroring the gst_worker.py pattern, so the main
-  # process stays GTK/WebKit-free. Disabled by default; degrades gracefully when
-  # WebKitGTK is absent.
-  enabled: false
+  # process stays GTK/WebKit-free. Enabled by default so the on-frame Wi-Fi panel
+  # is reachable on first boot; degrades gracefully when WebKitGTK is absent.
+  enabled: true
   # Overlay backend. "webkit" is the transparent Wayland surface (primary).
   backend: webkit
   # Directory scanned for plugin sub-directories (each with a plugin.json).
@@ -202,6 +202,7 @@ overlay:
   enabled_plugins:
   - clock
   - meta
+  - wifi
   # Which plugins are currently expanded on screen (multi-widget, #752). A list
   # so several widgets can show at once; an empty list = dock only.
   visible_plugins:

@@ -5,15 +5,17 @@ videos, driven by **WebKitGTK** and a small **plugin system**. The overlay lets
 you control playback with touch, mouse, or keyboard, and display widgets such
 as a clock, weather, or the current photo's metadata and GPS map.
 
-This is a frame-local feature (issue #739). The overlay is **off by default**
-and is only relevant on a Raspberry Pi / Wayland display session. It degrades
+This is a frame-local feature (issue #739). The overlay is **on by default**,
+with the Clock, Photo Info and Wi-Fi plugins active, so a frame that has no
+network yet can join one from its touchscreen. It is only relevant on a
+Raspberry Pi / Wayland display session. It degrades
 gracefully: if WebKitGTK is not installed, picframe runs unchanged without the
 overlay.
 
-## Enabling the overlay
+## Enabling or disabling the overlay
 
 1. Open the web UI (the SPA served by picframe).
-2. Go to **Settings → Touch Overlay → Enable touch overlay**, turn it on, and save.
+2. Go to **Settings → Touch Overlay → Enable touch overlay**, turn it on or off, and save.
    (Or set `overlay.enabled: true` and run `picframe init`, or write
    `overlay.enabled: 1` to the config database.)
 3. Make sure the built-in plugins are present in `~/.picframe/overlay-plugins/`

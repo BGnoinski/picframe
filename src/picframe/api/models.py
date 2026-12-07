@@ -504,10 +504,10 @@ class OverlayConfig(BaseModel):
     bridge keeps the out-of-process worker/shell fed until Phase B.
     """
 
-    enabled: bool = False
+    enabled: bool = True
     backend: Literal["webkit"] = "webkit"
     plugin_dir: str = "~/.picframe/overlay-plugins"
-    enabled_plugins: list[str] = Field(default_factory=lambda: ["clock", "meta"])
+    enabled_plugins: list[str] = Field(default_factory=lambda: ["clock", "meta", "wifi"])
     visible_plugins: list[str] = Field(default_factory=lambda: ["clock"])
     enabled_input_types: list[str] = Field(default_factory=lambda: ["touch", "mouse", "keyboard"])
     key_bindings: OverlayKeyBindings = Field(default_factory=OverlayKeyBindings)

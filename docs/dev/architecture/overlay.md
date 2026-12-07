@@ -150,10 +150,10 @@ so an `overlay` section absent from the schema would be dropped entirely during
 
 ```yaml
 overlay:
-  enabled: false
+  enabled: true
   backend: webkit
   plugin_dir: ~/.picframe/overlay-plugins
-  enabled_plugins: [clock, meta]
+  enabled_plugins: [clock, meta, wifi]
   visible_plugin: clock          # null = dock only
   display_mode: auto_hide        # persistent | auto_hide
   enabled_input_types: [touch, mouse, keyboard]

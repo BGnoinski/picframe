@@ -596,6 +596,35 @@ if [ -n "$SHUTDOWN_PATH" ]; then
     sudo -u "$ACTUAL_USER" sudo -n -l -- "$SHUTDOWN_PATH" -h now >/dev/null
 fi
 
+# Allow the Picframe user to scan for and join Wi-Fi networks through
+# NetworkManager. A boot service has no active login session, so polkit would
+# otherwise ask for a password and the Wi-Fi settings could never connect.
+POLKIT_RULES_DIR="/etc/polkit-1/rules.d"
+if [ -d "$POLKIT_RULES_DIR" ]; then
+    echo "  -> Allowing $ACTUAL_USER to manage Wi-Fi connections via polkit"
+    POLKIT_TMP=$(mktemp)
+    cat > "$POLKIT_TMP" <<EOF
+// Managed by Picframe installer.
+// Lets the Picframe user scan for and join Wi-Fi networks from the frame.
+polkit.addRule(function(action, subject) {
+    var allowed = [
+        "org.freedesktop.NetworkManager.network-control",
+        "org.freedesktop.NetworkManager.settings.modify.system",
+        "org.freedesktop.NetworkManager.settings.modify.own",
+        "org.freedesktop.NetworkManager.wifi.scan",
+        "org.freedesktop.NetworkManager.enable-disable-wifi"
+    ];
+    if (subject.user == "$ACTUAL_USER" && allowed.indexOf(action.id) >= 0) {
+        return polkit.Result.YES;
+    }
+});
+EOF
+    install -o root -g root -m 0644 "$POLKIT_TMP" "$POLKIT_RULES_DIR/50-picframe-network.rules"
+    rm -f "$POLKIT_TMP"
+else
+    echo "  -> polkit rules directory not found; skipping the Wi-Fi permission rule"
+fi
+
 # 6. Install picframe via pip in a virtual environment
 echo "[6/7] Setting up Python virtual environment and installing picframe..."
 VENV_DIR="$ACTUAL_HOME/picframe_env"
@@ -708,7 +737,7 @@ if [ "$ENABLE_SERVICE" = true ]; then
     echo "Start now with: sudo systemctl start picframe.service"
 fi
 if [ "$ENABLE_OVERLAY" = true ]; then
-    echo "Touch overlay packages installed. Enable at runtime by setting overlay.enabled = true."
+    echo "Touch overlay packages installed. The overlay is on by default; turn it off with overlay.enabled = false."
 else
     echo "Touch overlay packages skipped. To enable later: sudo apt install gir1.2-webkit-6.0 gir1.2-gtk4layershell-1.0 libgtk4-layer-shell0 fonts-noto-color-emoji"
 fi

@@ -155,11 +155,12 @@ The installer **installs the WebKitGTK touch overlay packages by default**
 (`gir1.2-webkit-6.0`, `gir1.2-gtk4layershell-1.0`, and `libgtk4-layer-shell0`).
 These are needed for the
 touch overlay and plugin system described in
-[Overlay & Plugins](overlay.md). Installing them does not turn the overlay
-on by itself — you still enable it at runtime from the web UI's
-**Settings → Touch Overlay → Enable touch overlay** toggle (or by setting
-`overlay.enabled` to `true`; see the overlay docs). The toggle is boot-gated,
-so restart the picframe service after changing it.
+[Overlay & Plugins](overlay.md). The overlay is on by default, with the
+Clock, Photo Info and Wi-Fi plugins active, so a frame without a network can
+join Wi-Fi from its own touchscreen on first boot. Turn it off from the web
+UI's **Settings > Touch Overlay > Enable touch overlay** toggle (or by
+setting `overlay.enabled` to `false`; see the overlay docs). The toggle is
+boot-gated, so restart the picframe service after changing it.
 
 The overlay's built-in **Photo Caption** (`text`) plugin replaces the legacy
 pi3d text overlay as an HTML widget that auto-shows the current photo's
@@ -655,10 +656,13 @@ endpoints (`/api/network/...`) are protected under both the `settings` and
 *   Networking is changed through NetworkManager's `nmcli`, which Raspberry Pi
     OS Bookworm and later use by default. On hosts without `nmcli` the
     section reports that network management is unavailable.
-*   The user running Picframe needs NetworkManager permission to add and
-    activate connections. The default desktop user on Raspberry Pi OS
-    normally has it; if connecting fails with a permission error, run Picframe
-    as that user or grant the permission with a polkit rule.
+*   The user running Picframe needs NetworkManager permission to scan for,
+    add and activate connections. A boot service has no login session, so
+    polkit would otherwise ask for a password. The installer grants this with
+    `/etc/polkit-1/rules.d/50-picframe-network.rules`, which covers only the
+    Picframe user and only the NetworkManager Wi-Fi actions. On a manual
+    install, add an equivalent rule if connecting fails with a permission
+    error.
 *   The password is passed to `nmcli` on its command line, so it is briefly
     visible to other local users in the process list while connecting.
 *   If the browser reaches the frame over Wi-Fi, it may lose the connection
