@@ -728,7 +728,9 @@ describe('OverlayShell - dock media button', () => {
     send.mockClear()
 
     mediaButton()!.click()
-    const items = document.querySelectorAll<HTMLButtonElement>('#pf-danger-dropdown .pf-danger-item')
+    const items = document.querySelectorAll<HTMLButtonElement>(
+      '#pf-danger-dropdown .pf-danger-item'
+    )
     items[1].click()
 
     expect(send).toHaveBeenCalledWith({ action: 'show_images' })

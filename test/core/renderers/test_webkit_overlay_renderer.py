@@ -1634,7 +1634,6 @@ def test_worker_config_omits_display_rotation_without_a_provider(
     assert "display_rotation" not in renderer._worker_config()
 
 
-
 class _InlineThread:
     """Runs a thread target at ``start()`` so tests see its effect at once."""
 

@@ -197,9 +197,7 @@ class FrameSettings:
         if setting == SETTING_MEDIA_TYPES:
             if value not in SUPPORTED_MEDIA_TYPES:
                 raise FrameSettingsError("media_types must be all, images or videos.")
-            return _ConfigChange(
-                {"model.media_types": value}, {"model": {"media_types": value}}
-            )
+            return _ConfigChange({"model.media_types": value}, {"model": {"media_types": value}})
         raise FrameSettingsError(f"Unknown setting: {setting!r}")
 
     def media_types(self) -> str:
