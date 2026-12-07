@@ -35,6 +35,14 @@ def test_viewer_display_schedule_defaults_match_seed_config() -> None:
         assert seed_viewer[key] == viewer[key], key
 
 
+def test_viewer_defaults_show_whole_picture_with_blurred_edges() -> None:
+    config = AppConfig()
+
+    assert config.viewer.fit is True
+    assert config.viewer.blur_edges is True
+    assert config.viewer.mat_images is False
+
+
 def test_viewer_mat_images_preserves_boolean_disabled() -> None:
     config = AppConfig(viewer={"mat_images": False})
 

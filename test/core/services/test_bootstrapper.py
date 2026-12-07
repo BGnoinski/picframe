@@ -173,6 +173,10 @@ def test_default_config_yaml_validates_through_app_config() -> None:
     default_yaml = pkg_dir / "config" / "default_config.yaml"
     raw = yaml.safe_load(default_yaml.read_text())
     config = AppConfig(**raw)
+    # Whole picture with blurred edges by default, no mats.
+    assert config.viewer.fit is True
+    assert config.viewer.blur_edges is True
+    assert config.viewer.mat_images is False
     assert config.overlay.enabled is True
     assert config.overlay.backend == "webkit"
     assert config.overlay.enabled_plugins == ["clock", "meta", "wifi"]

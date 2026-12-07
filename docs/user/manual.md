@@ -836,6 +836,13 @@ Portrait-pair detection uses indexed image orientation metadata. During
 unpublished next-gen development, deleting and rebuilding `media_cache.db3` is
 acceptable after changing portrait-detection behavior.
 
+By default a new install shows each whole picture and fills the space it leaves
+with a blurred, zoomed copy of the same picture (`viewer.fit: true`,
+`viewer.blur_edges: true`, `viewer.mat_images: false`). To crop pictures so
+they fill the screen, turn `fit` and `blur_edges` off. To frame pictures with a
+mat instead, turn `blur_edges` off and set `mat_images` back to `0.01` (the
+earlier default): blurred edges take priority over mats when both are on.
+
 Viewer matting settings apply during image rendering only. When
 `viewer.mat_images` enables matting, Picframe loads the image with EXIF
 orientation applied, optionally wraps single images or image-only portrait
