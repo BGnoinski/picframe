@@ -35,7 +35,13 @@ from picframe.core.events.dto import (
 )
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
 from picframe.core.exceptions import MediaProcessingError
-from picframe.core.models.media import DisplayItem, DisplayLayout, MediaItem
+from picframe.core.models.media import DisplayItem, DisplayLayout, MediaItem, MediaType
+from picframe.core.models.playlist import (
+    MEDIA_TYPES_ALL,
+    MEDIA_TYPES_IMAGES,
+    MEDIA_TYPES_VIDEOS,
+    normalize_media_types,
+)
 from picframe.core.renderers.interfaces import IRenderer
 from picframe.core.services.locale_utils import (
     format_datetime_for_locale,
@@ -103,6 +109,7 @@ class PlaybackEngine:
         self._renderer_retry_requested = False
         self._state_payload: Any = None
         self._time_delay = float(config.get("time_delay", 60.0))
+        self._media_types = self._read_media_types()
         self._next_transition_time = 0.0
         self._video_first_frame_timeout = float(config.get("video_first_frame_timeout", 2.0))
         self._video_software_fallback_first_frame_timeout = float(
@@ -498,9 +505,13 @@ class PlaybackEngine:
 
         if "model" in updated_sections:
             self._refresh_model_timing()
+            previous_media_types = self._media_types
+            self._media_types = self._read_media_types()
             if self._renderer_started:
                 self._playlist_manager.build_playlist()
                 self._playlist_ready = True
+                if self._media_types != previous_media_types:
+                    self._advance_if_current_filtered_out()
             if self._state == State.PLAYING and self._next_transition_time != float("inf"):
                 self._next_transition_time = min(
                     self._next_transition_time,
@@ -854,6 +865,41 @@ class PlaybackEngine:
             self._video_host_background(),
             **kwargs,
         )
+
+    def _read_media_types(self) -> str:
+        """Return the live ``model.media_types`` choice (all, images or videos)."""
+        fallback = self._config.get("media_types", MEDIA_TYPES_ALL)
+        if self._config_repository:
+            return normalize_media_types(
+                self._config_repository.get_app_config("model.media_types", fallback)
+            )
+        return normalize_media_types(fallback)
+
+    def _advance_if_current_filtered_out(self) -> None:
+        """Move on when the media type filter no longer allows what is on screen.
+
+        The playlist has just been rebuilt with the new filter. Queuing a NEXT
+        command takes the same path as the dock's next button, so a playing or
+        preparing video is stopped cleanly and an empty playlist falls back to
+        the usual no-files screen.
+        """
+        current = self._as_display_item(self._playlist_manager.get_current())
+        if current is not None and all(
+            self._media_type_allowed(item.media_type) for item in current.items
+        ):
+            return
+        self._logger.info(
+            "Media type filter changed to %s; moving on to a matching item.",
+            self._media_types,
+        )
+        self._event_publisher.publish(CommandEvent(command=Command.NEXT))
+
+    def _media_type_allowed(self, media_type: MediaType) -> bool:
+        if self._media_types == MEDIA_TYPES_IMAGES:
+            return media_type == MediaType.IMAGE
+        if self._media_types == MEDIA_TYPES_VIDEOS:
+            return media_type == MediaType.VIDEO
+        return True
 
     def _refresh_model_timing(self) -> None:
         """Refresh playback timing values from live configuration."""

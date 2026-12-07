@@ -15,7 +15,10 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from picframe.core.models.media import MediaType
 from picframe.core.models.playlist import (
+    MEDIA_TYPES_IMAGES,
+    MEDIA_TYPES_VIDEOS,
     SHUFFLE_MODE_STANDARD,
     PlaylistCriteria,
     normalize_shuffle_mode,
@@ -25,6 +28,13 @@ from picframe.core.repositories.migrations import Migration, MigrationManager
 from picframe.core.services.locale_utils import language_from_locale
 
 logger = logging.getLogger(__name__)
+
+# ``model.media_types`` choices that narrow the playlist, mapped to the
+# ``media.media_type`` column value they keep. "all" adds no clause.
+_MEDIA_TYPE_FOR_CHOICE = {
+    MEDIA_TYPES_IMAGES: MediaType.IMAGE.value,
+    MEDIA_TYPES_VIDEOS: MediaType.VIDEO.value,
+}
 
 # Define the initial schema migration for media_cache.db3
 MEDIA_MIGRATIONS = [
@@ -557,6 +567,7 @@ class SQLiteMediaRepository(IMediaRepository):
             criteria,
             include_date_filters=False,
             include_text_filters=False,
+            include_media_type_filter=False,
         )
         scope_label = (criteria.subdirectory or "").strip().strip("/")
         return {
@@ -671,9 +682,16 @@ class SQLiteMediaRepository(IMediaRepository):
         *,
         include_date_filters: bool = True,
         include_text_filters: bool = True,
+        include_media_type_filter: bool = True,
     ) -> tuple[list[str], list[Any]]:
         where_clauses = ["m.is_deleted = 0"]
         params: list[Any] = []
+
+        if include_media_type_filter:
+            media_type = _MEDIA_TYPE_FOR_CHOICE.get(criteria.media_types)
+            if media_type is not None:
+                where_clauses.append("m.media_type = ?")
+                params.append(media_type)
 
         media_root = self._path_prefix(criteria.pic_dir, criteria.subdirectory)
         if media_root:

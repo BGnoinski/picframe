@@ -295,6 +295,11 @@
     "clockCustomFormat": "Benutzerdefiniertes Uhrformat",
     "clockExtraSourceOff": "Aus",
     "displayRotationOption": "{degrees} Grad",
+    "mediaTypesOptions": {
+      "all": "Fotos und Videos",
+      "images": "Nur Fotos",
+      "videos": "Nur Videos"
+    },
     "clockExtraSourceClockTxt": "Aus clock.txt-Datei",
     "clockExtraSourceUiText": "Aus Textfeld",
     "auth": {
@@ -606,6 +611,7 @@
       "subdirectory": "default=\"\", Unterordner von pic_dir - kann per Remote oder MQTT/Home Assistant geändert werden",
       "date_from": "default=\"\", frühestes Mediendatum, YYYY-MM-DD",
       "date_to": "default=\"\", spätestes Mediendatum, YYYY-MM-DD",
+      "media_types": "default=all, welche Medien die Diashow zeigt. Werte: all, images, videos. Auch im Dock und in den Einstellungen am Bildschirm umschaltbar.",
       "recent_n": "default=7 (days), when shuffling file change date more recent than this number of days play before the rest",
       "reshuffle_num": "default=1, times through before reshuffling",
       "time_delay": "default=60.0, Zeit zwischen zwei Medienstarts - kann per Darstellung oder MQTT/Home Assistant geändert werden",

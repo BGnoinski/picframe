@@ -322,7 +322,21 @@ def test_settings_plugin_html_uses_the_settings_channel_and_shared_keyboard() ->
     assert 'data.key === "settings"' in html
     assert 'type: "picframe:close"' in html
     # The page names settings; it never writes config keys itself.
-    for key in ("ingest_enabled", "time_delay", "mat_images", "blur_edges", "http."):
+    for key in (
+        "ingest_enabled",
+        "time_delay",
+        "mat_images",
+        "blur_edges",
+        "model.media_types",
+        "http.",
+    ):
         assert key not in html, key
-    for setting in ("slide_seconds", "picture_fit", "clock_format", "uploads", "upload_auth"):
+    for setting in (
+        "slide_seconds",
+        "picture_fit",
+        "media_types",
+        "clock_format",
+        "uploads",
+        "upload_auth",
+    ):
         assert f'"{setting}"' in html, setting

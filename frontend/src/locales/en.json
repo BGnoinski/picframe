@@ -295,6 +295,11 @@
     "clockCustomFormat": "Custom clock format",
     "clockExtraSourceOff": "Off",
     "displayRotationOption": "{degrees} degrees",
+    "mediaTypesOptions": {
+      "all": "Photos and videos",
+      "images": "Photos only",
+      "videos": "Videos only"
+    },
     "clockExtraSourceClockTxt": "From clock.txt file",
     "clockExtraSourceUiText": "From text field",
     "auth": {
@@ -606,6 +611,7 @@
       "subdirectory": "default=\"\", subdir of pic_dir - can be changed by Remote or MQTT/Home Assistant",
       "date_from": "default=\"\", earliest media date to include, YYYY-MM-DD",
       "date_to": "default=\"\", latest media date to include, YYYY-MM-DD",
+      "media_types": "default=all, which kinds of media the slideshow shows. Choices: all, images, videos. Also changeable from the dock and the touchscreen Settings panel.",
       "recent_n": "default=7 (days), when shuffling file change date more recent than this number of days play before the rest",
       "reshuffle_num": "default=1, times through before reshuffling",
       "time_delay": "default=60.0, time between consecutive slide starts - can be changed by Appearance or MQTT/Home Assistant",

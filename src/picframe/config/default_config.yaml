@@ -118,6 +118,10 @@ model:
   # reshuffles on large libraries; empty/0 means unlimited.
   recency_half_life_days: 365
   sample_limit: null
+  # Which kinds of media the slideshow shows: all (photos and videos), images
+  # (photos only) or videos (videos only). Also changeable from the overlay
+  # dock and the touchscreen settings panel.
+  media_types: all
   # Advanced setting. Comma-separated whitelisted media columns with optional
   # ASC/DESC, for example "fname ASC" or "exif_datetime DESC, fname ASC".
   sort_cols: fname ASC

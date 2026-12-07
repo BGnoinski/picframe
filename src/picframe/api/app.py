@@ -92,7 +92,11 @@ from picframe.core.models.overlay import (
     validate_plugin_config,
     validate_plugin_layout,
 )
-from picframe.core.models.playlist import PlaylistCriteria
+from picframe.core.models.playlist import (
+    MEDIA_TYPES_ALL,
+    PlaylistCriteria,
+    normalize_media_types,
+)
 from picframe.core.ports import INetworkManager, IOverlayController, ISystemManager
 from picframe.core.repositories.interfaces import IConfigRepository, IMediaRepository
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
@@ -2186,8 +2190,12 @@ def create_app(
             ).model_dump()
 
         pic_dir = "~/Pictures"
+        media_types = MEDIA_TYPES_ALL
         if config_repository:
             pic_dir = str(config_repository.get_app_config("model.pic_dir", pic_dir))
+            media_types = normalize_media_types(
+                config_repository.get_app_config("model.media_types", MEDIA_TYPES_ALL)
+            )
         criteria = PlaylistCriteria(
             pic_dir=pic_dir,
             subdirectory=payload.subdirectory,
@@ -2198,6 +2206,7 @@ def create_app(
             location_language=_location_language_from_config(config_repository),
             shuffle=False,
             recent_n=0,
+            media_types=media_types,
         )
         counts = media_repository.count_media(criteria)
         return MediaSelectionCountResponse(**counts).model_dump()

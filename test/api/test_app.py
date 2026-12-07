@@ -1426,6 +1426,33 @@ def test_api_media_selection_count_uses_config_pic_dir() -> None:
     assert criteria.tags_filter == "family AND beach"
     assert criteria.shuffle is False
     assert criteria.recent_n == 0
+    # The mock answers "/pictures" for every key, which is no media type choice.
+    assert criteria.media_types == "all"
+
+
+def test_api_media_selection_count_applies_media_types_setting() -> None:
+    mock_config_repo = MagicMock()
+    mock_config_repo.get_app_config.side_effect = lambda key, default=None: {
+        "model.pic_dir": "/pictures",
+        "model.media_types": "videos",
+    }.get(key, default)
+    mock_media_repo = MagicMock()
+    mock_media_repo.count_media.return_value = {
+        "selected_count": 2,
+        "total_count": 10,
+        "scope": "pic_dir",
+        "scope_label": "/pictures",
+    }
+    app = create_app(
+        cors_allowed_origins=["*"],
+        config_repository=mock_config_repo,
+        media_repository=mock_media_repo,
+    )
+
+    response = ASGITestClient(app).post("/api/media/selection-count", json={})
+
+    assert response.status_code == 200
+    assert mock_media_repo.count_media.call_args.args[0].media_types == "videos"
 
 
 def test_api_media_selection_count_without_media_repo() -> None:

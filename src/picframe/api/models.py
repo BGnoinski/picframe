@@ -325,6 +325,8 @@ class ModelConfig(BaseModel):
     # Age-weighted shuffle tuning (only used when shuffle_mode == "age_weighted").
     recency_half_life_days: float = 365.0
     sample_limit: int | None = None
+    # Which kinds of media the slideshow shows.
+    media_types: Literal["all", "images", "videos"] = "all"
     sort_cols: str = "fname ASC"
     image_attr: list[Any] = Field(
         default_factory=lambda: [

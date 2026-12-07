@@ -46,12 +46,13 @@ def _media_record(
     location: str = "",
     last_modified: float = 100.0,
     exif_datetime: float | None = None,
+    media_type: str = "image",
 ) -> dict[str, Any]:
     return {
         "filepath": str(filepath),
         "filename": filepath.name,
         "directory_id": 1,
-        "media_type": "image",
+        "media_type": media_type,
         "file_size": 100,
         "last_modified": last_modified,
         "exif_datetime": exif_datetime,
@@ -483,6 +484,41 @@ def test_count_media_uses_selected_folder_scope_and_selection_filters(
     assert all_counts["total_count"] == 4
     assert all_counts["scope"] == "pic_dir"
     assert all_counts["scope_label"] == str(root)
+
+
+@pytest.mark.parametrize(
+    ("media_types", "expected"),
+    [
+        ("all", {"beach.jpg", "party.mp4"}),
+        ("images", {"beach.jpg"}),
+        ("videos", {"party.mp4"}),
+    ],
+)
+def test_query_media_filters_by_media_type(
+    media_repo: SQLiteMediaRepository,
+    tmp_path: Path,
+    media_types: str,
+    expected: set[str],
+) -> None:
+    media_repo.add_media_item(_media_record(tmp_path / "beach.jpg"))
+    media_repo.add_media_item(_media_record(tmp_path / "party.mp4", media_type="video"))
+
+    rows = media_repo.query_media(PlaylistCriteria(pic_dir=str(tmp_path), media_types=media_types))
+
+    assert {row["filename"] for row in rows} == expected
+
+
+def test_count_media_applies_media_type_to_selected_count_only(
+    media_repo: SQLiteMediaRepository, tmp_path: Path
+) -> None:
+    media_repo.add_media_item(_media_record(tmp_path / "beach.jpg"))
+    media_repo.add_media_item(_media_record(tmp_path / "city.jpg"))
+    media_repo.add_media_item(_media_record(tmp_path / "party.mp4", media_type="video"))
+
+    counts = media_repo.count_media(PlaylistCriteria(pic_dir=str(tmp_path), media_types="videos"))
+
+    assert counts["selected_count"] == 1
+    assert counts["total_count"] == 3
 
 
 def test_query_media_ignores_invalid_filters_and_sort_columns(
