@@ -123,3 +123,14 @@ def test_build_renderer_config_defaults_show_text_on_video_false() -> None:
     """Issue #726: show_text_on_video defaults to False."""
     config = build_renderer_config(FakeConfigRepository({}))
     assert config.show_text_on_video is False
+
+
+def test_build_renderer_config_maps_display_rotation() -> None:
+    config = build_renderer_config(FakeConfigRepository({"viewer.display_rotation": "90"}))
+    assert config.display_rotation == 90
+
+
+def test_build_renderer_config_rejects_an_invalid_display_rotation() -> None:
+    assert build_renderer_config(FakeConfigRepository({})).display_rotation == 0
+    config = build_renderer_config(FakeConfigRepository({"viewer.display_rotation": 45}))
+    assert config.display_rotation == 0

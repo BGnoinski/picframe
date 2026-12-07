@@ -9,11 +9,13 @@ import logging
 import os
 import shutil
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from picframe.core.events.interfaces import IEventPublisher
+from picframe.core.models.display import AUTO_OUTPUT, LEGACY_DEFAULT_OUTPUT
 from picframe.core.ports import (
+    IDisplayOutput,
     IDisplayPower,
     IHardwareInput,
     INetworkManager,
@@ -24,6 +26,7 @@ from picframe.core.ports import (
 from picframe.infrastructure.os.linux_system_manager import LinuxSystemManager
 from picframe.infrastructure.os.linux_thermal_sensor import LinuxThermalSensor
 from picframe.infrastructure.os.mock_adapters import (
+    MockDisplayOutput,
     MockDisplayPower,
     MockHardwareInput,
     MockNetworkManager,
@@ -32,6 +35,7 @@ from picframe.infrastructure.os.mock_adapters import (
     MockWakeInputListener,
 )
 from picframe.infrastructure.os.nmcli_network_manager import NmcliNetworkManager
+from picframe.infrastructure.os.wayland_output import WaylandDisplayOutput
 from picframe.infrastructure.os.wayland_power import WaylandDisplayPower
 
 logger = logging.getLogger(__name__)
@@ -49,6 +53,9 @@ class HALAdapters:
     wake_input: IWakeInputListener | None = None
     thermal_sensor: IThermalSensor | None = None
     network_manager: INetworkManager | None = None
+    display_output: IDisplayOutput = field(default_factory=MockDisplayOutput)
+    #: The output the display adapters drive, after resolving "auto".
+    display_output_name: str = LEGACY_DEFAULT_OUTPUT
 
 
 class HALFactory:
@@ -114,7 +121,7 @@ class HALFactory:
 
     @staticmethod
     def create_adapters(
-        display_output: str = "HDMI-A-1",
+        display_output: str = AUTO_OUTPUT,
         hardware_input_config: dict[str, dict[str, Any]] | None = None,
         publisher: IEventPublisher | None = None,
     ) -> HALAdapters:
@@ -122,8 +129,9 @@ class HALFactory:
         Detect the host OS and instantiate the appropriate HAL adapters.
 
         Args:
-            display_output: The name of the display output (e.g., 'HDMI-A-1')
-                            to be used by the display power adapter.
+            display_output: The configured display output (e.g., 'HDMI-A-1'),
+                            or 'auto' to pick the output the compositor
+                            reports. Used by the display power adapter.
             hardware_input_config: Configuration dictionary for hardware inputs.
             publisher: Optional event publisher for broadcasting system errors.
 
@@ -175,15 +183,20 @@ class HALFactory:
                 network_manager=HALFactory._create_network_manager(),
             )
 
-        # Determine Display Power Adapter
+        # Determine Display Output + Power Adapters
         display_power: IDisplayPower
+        output_adapter: IDisplayOutput
         if is_wayland and has_wlr_randr:
             logger.info(
                 "HALFactory: Wayland and wlr-randr detected. Injecting WaylandDisplayPower."
             )
-            display_power = WaylandDisplayPower(display_output=display_output, publisher=publisher)
+            output_adapter = WaylandDisplayOutput()
+            output_name = output_adapter.resolve_name(display_output)
+            display_power = WaylandDisplayPower(display_output=output_name, publisher=publisher)
         else:
             logger.info("HALFactory: Wayland or wlr-randr missing. Injecting MockDisplayPower.")
+            output_adapter = MockDisplayOutput()
+            output_name = output_adapter.resolve_name(display_output)
             display_power = MockDisplayPower()
 
         # Determine Hardware Input Adapter
@@ -210,4 +223,6 @@ class HALFactory:
             wake_input=HALFactory._create_wake_input_listener(),
             thermal_sensor=HALFactory._create_thermal_sensor(),
             network_manager=HALFactory._create_network_manager(),
+            display_output=output_adapter,
+            display_output_name=output_name,
         )

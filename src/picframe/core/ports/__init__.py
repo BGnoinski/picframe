@@ -3,6 +3,7 @@ Hardware Abstraction Layer (HAL) Ports package.
 """
 
 from .hal import (
+    IDisplayOutput,
     IDisplayPower,
     IHardwareInput,
     INetworkManager,
@@ -13,6 +14,7 @@ from .hal import (
 from .overlay import IOverlayController
 
 __all__ = [
+    "IDisplayOutput",
     "IDisplayPower",
     "IHardwareInput",
     "INetworkManager",

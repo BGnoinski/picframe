@@ -92,6 +92,10 @@
     "display_hdmi": {
       "type": "string"
     },
+    "display_rotation": {
+      "type": "integer",
+      "options": [0, 90, 180, 270]
+    },
     "display_schedule_enabled": {
       "type": "boolean"
     },

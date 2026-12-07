@@ -43,8 +43,13 @@ viewer:
   display_h: null
   # Display power backend selector. 0 is the default next-gen backend.
   display_power: '0'
-  # Wayland output name, for example HDMI-A-1 or HDMI-A-2.
-  display_hdmi: HDMI-A-1
+  # Wayland output name, for example HDMI-A-1, HDMI-A-2 or DSI-2. "auto" uses
+  # the output the compositor reports (the first enabled one).
+  display_hdmi: auto
+  # Turn the picture by 0, 90, 180 or 270 degrees (the Wayland output transform).
+  # Applied when Picframe starts, so changing it restarts Picframe. The dock's
+  # orientation button switches between 0 and 90.
+  display_rotation: 0
   # Turn the display off and on at these local times (HH:MM). The schedule
   # only switches at these times, so a manual display toggle holds until the
   # next one. Equal times leave the display on.

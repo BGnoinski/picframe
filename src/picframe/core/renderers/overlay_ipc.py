@@ -33,6 +33,9 @@ INPUT_ACTION_RESTART_SERVICE = "restart_service"
 INPUT_ACTION_REBOOT_HOST = "reboot_host"
 INPUT_ACTION_SHUTDOWN_HOST = "shutdown_host"
 INPUT_ACTION_STOP = "stop"
+# Dock orientation button: switch between portrait and landscape. Confirmed in
+# the shell first, because applying it restarts Picframe.
+INPUT_ACTION_ROTATE_DISPLAY = "rotate_display"
 
 # Network requests the built-in Wi-Fi plugin may send through the shell bridge.
 # Only the plugin with this id is allowed to use the channel; requests from any

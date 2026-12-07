@@ -7,6 +7,7 @@ Hardware Abstraction Layer (HAL) adapter.
 """
 
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from picframe.core.events.dto import (
@@ -17,6 +18,7 @@ from picframe.core.events.dto import (
     StateEvent,
 )
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
+from picframe.core.models.display import AUTO_OUTPUT
 from picframe.core.ports import IDisplayPower
 from picframe.core.repositories.interfaces import IConfigRepository
 
@@ -34,6 +36,7 @@ class DisplayPowerManager:
         display_power_adapter: IDisplayPower,
         config_repository: IConfigRepository | None = None,
         event_publisher: IEventPublisher | None = None,
+        output_resolver: Callable[[str], str] | None = None,
     ) -> None:
         """
         Initialize the DisplayPowerManager.
@@ -41,11 +44,17 @@ class DisplayPowerManager:
         Args:
             event_bus: The event bus subscriber interface.
             display_power_adapter: The injected HAL adapter for display power.
+            config_repository: Source of ``viewer.display_hdmi`` on config changes.
+            event_publisher: Publisher for playback and display power events.
+            output_resolver: Turns a configured output name (or "auto") into
+                the output to drive; the configured value is used as-is when
+                omitted.
         """
         self._event_bus = event_bus
         self._adapter = display_power_adapter
         self._config_repository = config_repository
         self._event_publisher = event_publisher
+        self._output_resolver = output_resolver
         self._subscribe()
         logger.info("DisplayPowerManager initialized.")
 
@@ -133,6 +142,8 @@ class DisplayPowerManager:
             return
 
         display_output = str(
-            self._config_repository.get_app_config("viewer.display_hdmi", "HDMI-A-1")
+            self._config_repository.get_app_config("viewer.display_hdmi", AUTO_OUTPUT)
         )
+        if self._output_resolver is not None:
+            display_output = self._output_resolver(display_output)
         self._adapter.set_display_output(display_output)

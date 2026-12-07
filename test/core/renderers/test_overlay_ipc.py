@@ -8,6 +8,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_PREV,
     INPUT_ACTION_REBOOT_HOST,
     INPUT_ACTION_RESTART_SERVICE,
+    INPUT_ACTION_ROTATE_DISPLAY,
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
@@ -112,6 +113,7 @@ def test_input_event_action_constants() -> None:
         INPUT_ACTION_REBOOT_HOST,
         INPUT_ACTION_SHUTDOWN_HOST,
         INPUT_ACTION_STOP,
+        INPUT_ACTION_ROTATE_DISPLAY,
     ):
         event = parse_overlay_ipc_message(InputEvent(action=action).to_json())
         assert isinstance(event, InputEvent)
@@ -238,3 +240,7 @@ def test_settings_result_command_round_trips() -> None:
     parsed = parse_overlay_ipc_message(cmd.to_json())
     assert parsed == cmd
     assert json.loads(cmd.to_json())["type"] == "settings_result"
+
+
+def test_rotate_display_action_name() -> None:
+    assert INPUT_ACTION_ROTATE_DISPLAY == "rotate_display"

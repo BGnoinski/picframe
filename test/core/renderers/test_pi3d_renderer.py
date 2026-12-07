@@ -397,6 +397,19 @@ def test_renderer_labwc_config_xml_omits_geometry_for_fullscreen_default() -> No
     assert "MoveTo" not in xml
 
 
+def test_renderer_labwc_config_xml_has_no_touch_calibration_unrotated() -> None:
+    assert "calibrationMatrix" not in Pi3dRenderer._labwc_config_xml(None)
+    assert "calibrationMatrix" not in Pi3dRenderer._labwc_config_xml(None, 0)
+
+
+def test_renderer_labwc_config_xml_calibrates_touch_for_rotation() -> None:
+    xml = Pi3dRenderer._labwc_config_xml(None, 90)
+
+    assert '<device category="touch">' in xml
+    assert "<calibrationMatrix>0 -1 1 1 0 0</calibrationMatrix>" in xml
+    assert xml.index("<libinput>") < xml.index("</labwc_config>")
+
+
 def test_renderer_writes_labwc_rules_and_reconfigures_labwc(
     tmp_path,
     monkeypatch: pytest.MonkeyPatch,
@@ -1579,3 +1592,17 @@ def test_renderer_caption_who_is_the_sender_from_the_file_name(
     )
 
     assert renderer._generate_text_string(media_item) == expected
+
+
+def test_renderer_display_rotation_requires_service_restart(
+    config: RendererConfig,
+    mock_pi3d: MagicMock,
+    mock_image_renderer: MagicMock,
+    mock_text_renderer: MagicMock,
+    mock_clock_renderer: MagicMock,
+) -> None:
+    renderer = Pi3dRenderer(config)
+    renderer.start()
+    updated = replace(config, display_rotation=90)
+
+    assert renderer.requires_restart_for_config(config, updated) is True

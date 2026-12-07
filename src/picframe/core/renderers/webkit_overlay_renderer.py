@@ -29,6 +29,7 @@ import subprocess
 import sys
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import asdict
 from multiprocessing.connection import Client, Connection
 from pathlib import Path
@@ -63,6 +64,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_PREV,
     INPUT_ACTION_REBOOT_HOST,
     INPUT_ACTION_RESTART_SERVICE,
+    INPUT_ACTION_ROTATE_DISPLAY,
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
@@ -338,6 +340,7 @@ class WebKitOverlayRenderer(IOverlayController):
         time_fade: float = 2.0,
         network_manager: INetworkManager | None = None,
         frame_settings: FrameSettings | None = None,
+        display_rotation_state: Callable[[], dict[str, Any]] | None = None,
     ) -> None:
         self._publisher = event_publisher
         self._subscriber = event_subscriber
@@ -361,6 +364,9 @@ class WebKitOverlayRenderer(IOverlayController):
         # renderer was built without it; requests then fail with a readable
         # error.
         self._frame_settings = frame_settings
+        # Describes the dock's orientation button (shown when the output can be
+        # rotated); see ``DisplayRotationService.dock_state``.
+        self._display_rotation_state = display_rotation_state
 
         self._socket_path = f"/tmp/picframe_overlay_{os.getpid()}.sock"
         self._worker_process: subprocess.Popen[str] | None = None
@@ -432,7 +438,8 @@ class WebKitOverlayRenderer(IOverlayController):
         self._send_command(SetConfigCommand(config=self._worker_config()))
 
     def _worker_config(self) -> dict[str, Any]:
-        """Return the overlay config dict augmented with the live ``time_fade``.
+        """Return the overlay config dict augmented with the live ``time_fade``
+        and the dock orientation button state (``display_rotation``).
 
         The shell reads ``time_fade`` to delay the ``media_change`` auto-wake
         until the image blend has finished (#757). The worker's
@@ -441,6 +448,8 @@ class WebKitOverlayRenderer(IOverlayController):
         """
         config = dict(self._overlay_config)
         config["time_fade"] = self._time_fade
+        if self._display_rotation_state is not None:
+            config["display_rotation"] = self._display_rotation_state()
         return config
 
     def stop(self) -> None:
@@ -1155,6 +1164,8 @@ def _command_for_input_action(action: str) -> Command | None:
         return Command.SHUTDOWN_HOST
     if action == INPUT_ACTION_STOP:
         return Command.STOP
+    if action == INPUT_ACTION_ROTATE_DISPLAY:
+        return Command.ROTATE_DISPLAY
     return None
 
 

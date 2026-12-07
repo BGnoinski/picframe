@@ -173,6 +173,8 @@ Events (Worker → Main):
 types so a bad line from the worker never crashes the listener. Input actions
 map to playback `Command`s via `_command_for_input_action()`:
 `prev`→`PREV`, `next`→`NEXT`, `toggle`→`PLAY`, `stop`→`STOP` (#740).
+`rotate_display` maps to `Command.ROTATE_DISPLAY` (see "Display rotation"
+below).
 
 ## 5. Config & plugin storage
 
@@ -493,6 +495,53 @@ installer no longer ships `cage` and the `wayland-kiosk` display mode has been
 removed. The fallback code path is retained only as a graceful degrade for a
 half-installed `gtk4-layer-shell` on a `labwc` system, not as a supported
 compositor path.
+
+### Display rotation (dock orientation button)
+
+`viewer.display_rotation` (0/90/180/270) is applied by
+`DisplayRotationService` (`core/services/display_rotation.py`) through
+`IDisplayOutput.set_rotation`, which runs `wlr-randr --output <name>
+--transform <t>`. It is applied **only at startup**, in `main.py` before the
+renderer, video worker and overlay are created:
+
+- On a Pi 5 with the Touch Display 2 (DSI-2, native 1200x1920), a live
+  `--transform 90` reflowed the layer-shell overlay to 1920x1200, but pi3d kept
+  its 1200x1920 surface, and after rotating back it drew into a stale clipped
+  viewport until Picframe was restarted. The video worker sizes its window at
+  start the same way.
+- labwc maps touch coordinates onto the rotated output without rotating them
+  (a tap was scaled onto the landscape layout, not turned), so a rotated output
+  needs a libinput calibration matrix. `Pi3dRenderer` writes it into the
+  `<libinput><device category="touch">` block of the generated labwc `rc.xml`
+  (`touch_calibration_matrix()` in `core/models/display.py`) before it
+  reconfigures labwc at start; no block is written at 0 degrees.
+
+So changing the rotation means restarting `picframe.service`. The service runs
+`labwc --session "picframe run"`, so the restart also restarts labwc, which
+resets the output transform to normal; startup then applies the saved rotation
+again. The web Settings page lists `display_rotation` with the other
+restart-required viewer keys (compared by value, not truthiness), and
+`Pi3dRenderer._service_restart_signature()` includes it so the engine does not
+try an in-process renderer restart for it.
+
+The dock path:
+
+1. `main.py` passes `display_rotation_service.dock_state` to
+   `WebKitOverlayRenderer` as `display_rotation_state`; `_worker_config()` adds
+   its result as `display_rotation: {available, rotation, portrait}` to every
+   `SetConfigCommand`, and the worker passes it through to the shell.
+2. `dock.ts` shows the orientation button only when `available` is true, with
+   the icon and label of the orientation it switches to, and confirms first.
+3. Confirm sends `rotate_display` through the bridge; the worker forwards it as
+   an `InputEvent`, and the renderer publishes `CommandEvent(ROTATE_DISPLAY)`.
+4. `DisplayRotationService` toggles from the rotation actually on screen
+   (0<->90, 180<->270), saves it with `set_app_config` **before** publishing
+   `CONFIG_CHANGED` and `CommandEvent(RESTART_SERVICE)`: `RESTART_SERVICE` is a
+   high-priority command, so a queued `SET_CONFIG` could lose the race with the
+   restart.
+
+`available` is false (and `ROTATE_DISPLAY` is ignored) when the resolved output
+is not in the `wlr-randr` listing, for example on the mock HAL.
 
 ### Display power-cycle (output destroy/recreate)
 
