@@ -41,7 +41,7 @@ from picframe.core.services.locale_utils import (
     format_datetime_for_locale,
     language_from_locale,
 )
-from picframe.core.services.overlay_text import apply_geo_suppress_list
+from picframe.core.services.overlay_text import apply_geo_suppress_list, who_from_filename
 from picframe.core.services.playlist import PlaylistManager
 from picframe.core.services.renderer_assets import format_renderer_asset_issues
 
@@ -1759,6 +1759,13 @@ class PlaybackEngine:
 
         if "caption" in show_text_config and getattr(media_item, "caption", None):
             parts.append(media_item.caption)
+
+        if "who" in show_text_config:
+            who = who_from_filename(
+                getattr(media_item, "filename", None) or getattr(media_item, "filepath", None)
+            )
+            if who:
+                parts.append(who)
 
         if "name" in show_text_config and getattr(media_item, "filename", None):
             parts.append(media_item.filename)

@@ -101,7 +101,7 @@ tag filters preserve the raw boolean expression text area for advanced `AND`,
 A dedicated panel (`TextOverlayControls.vue`) to manage text overlays on the currently playing media.
 *   **Separation of Concerns:** These controls strictly toggle the text overlays within the backend pi3d render pipeline. They do not affect, hide, or toggle any text elements within the frontend UI itself.
 *   **Configuration Payload:** All settings are collected and transmitted as a unified configuration payload using a `SET_CONFIG` command over the WebSocket connection.
-    *   Example Payload: `{ "command": "SET_CONFIG", "payload": { "viewer": { "show_clock": true, "show_text_enabled": true, "text_overlay_format": "title caption name date folder location" } } }`
+    *   Example Payload: `{ "command": "SET_CONFIG", "payload": { "viewer": { "show_clock": true, "show_text_enabled": true, "text_overlay_format": "title caption who date location" } } }`
 *   **Helper Text System (`HelperText.vue`):** A generalized, reusable helper text system is implemented for all UI elements.
     *   **Presentation Format:** The UI dynamically decides the presentation format based on the length and complexity of the helper text.
         *   **Hover Tooltip:** Used for short, simple descriptions.

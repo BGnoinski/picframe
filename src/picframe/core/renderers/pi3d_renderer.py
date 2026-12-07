@@ -37,7 +37,7 @@ from picframe.core.renderers.components.image_renderer import ImageRenderer
 from picframe.core.renderers.components.text_renderer import TextRenderer
 from picframe.core.renderers.interfaces import IRenderer
 from picframe.core.services.locale_utils import format_datetime_for_locale
-from picframe.core.services.overlay_text import apply_geo_suppress_list
+from picframe.core.services.overlay_text import apply_geo_suppress_list, who_from_filename
 
 PI3D_LABWC_IDENTIFIER = "picframe-pi3d"
 VIDEO_WINDOW_TITLE = "picframe-video"
@@ -195,6 +195,12 @@ class Pi3dRenderer(IRenderer):
             parts.append(media_item.title)
         if "caption" in show_text_config and getattr(media_item, "caption", None):
             parts.append(media_item.caption)
+        if "who" in show_text_config:
+            who = who_from_filename(
+                getattr(media_item, "filename", None) or getattr(media_item, "filepath", None)
+            )
+            if who:
+                parts.append(who)
         if "name" in show_text_config and getattr(media_item, "filename", None):
             parts.append(media_item.filename)
         if "date" in show_text_config and getattr(media_item, "exif_datetime", None):

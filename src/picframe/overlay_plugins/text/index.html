@@ -61,7 +61,7 @@
     (function () {
       "use strict";
       var cfg = {
-        format: "title caption name date folder location",
+        format: "title caption who date location",
         date_format: "%b %d, %Y",
         font_size: 40,
         justify: "L",
@@ -85,6 +85,14 @@
         if (!p) return "";
         var parts = String(p).replace(/\\/g, "/").split("/").filter(Boolean);
         return parts.length ? parts[parts.length - 1] : "";
+      }
+      /** Sender's name from a "<who> - <name>" file name: everything before the
+       * first " - " (space, hyphen, space), trimmed. "" when there is no such
+       * separator; hyphens without spaces around them are not a separator. */
+      function whoFromName(name) {
+        var text = String(name || "");
+        var idx = text.indexOf(" - ");
+        return idx < 0 ? "" : text.slice(0, idx).trim();
       }
       function dirname(p) {
         if (!p) return "";
@@ -158,6 +166,10 @@
         var parts = [];
         if (fmt.indexOf("title") >= 0 && exif.title) parts.push(exif.title);
         if (fmt.indexOf("caption") >= 0 && exif.caption) parts.push(exif.caption);
+        if (fmt.indexOf("who") >= 0 && currentMedia.file_path) {
+          var who = whoFromName(basename(currentMedia.file_path));
+          if (who) parts.push(who);
+        }
         if (fmt.indexOf("name") >= 0 && currentMedia.file_path) parts.push(basename(currentMedia.file_path));
         if (fmt.indexOf("date") >= 0 && exif.exif_datetime != null) {
           try {

@@ -69,7 +69,7 @@ def build_renderer_config(
         show_text_enabled=config_repository.get_app_config_bool("viewer.show_text_enabled", True),
         text_overlay_format=str(
             config_repository.get_app_config(
-                "viewer.text_overlay_format", "title caption name date folder location"
+                "viewer.text_overlay_format", "title caption who date location"
             )
         ),
         show_text_fm=str(config_repository.get_app_config("viewer.show_text_fm", "%b %d, %Y")),

@@ -1551,3 +1551,29 @@ def test_renderer_enqueue_task(
 
     assert renderer._animation_controller._frames_to_render == 2
     assert renderer._local_queue.empty()
+
+
+@pytest.mark.parametrize(
+    ("text_format", "filename", "expected"),
+    [
+        ("who", "Ben Gnoinski - IMG2096.jpeg", "Ben Gnoinski"),
+        ("who", "IMG2096.jpeg", ""),
+        ("who name", "Ben Gnoinski - IMG2096.jpeg", "Ben Gnoinski - Ben Gnoinski - IMG2096.jpeg"),
+        ("name", "Ben Gnoinski - IMG2096.jpeg", "Ben Gnoinski - IMG2096.jpeg"),
+    ],
+)
+def test_renderer_caption_who_is_the_sender_from_the_file_name(
+    config: RendererConfig, text_format: str, filename: str, expected: str
+) -> None:
+    """The ``who`` token shows the sender part of an uploaded file's name."""
+    renderer = Pi3dRenderer(replace(config, show_text_enabled=True, text_overlay_format=text_format))
+    media_item = MediaItem(
+        filepath=f"/home/picframe/Pictures/uploads/{filename}",
+        filename=filename,
+        directory_id=1,
+        media_type=MediaType.IMAGE,
+        file_size=1024,
+        last_modified=1.0,
+    )
+
+    assert renderer._generate_text_string(media_item) == expected

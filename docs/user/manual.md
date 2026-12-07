@@ -169,6 +169,14 @@ title/date/location on each change (and works over video too); see
 `viewer.show_text*` keys still drive the pi3d renderer until that renderer is
 removed; the migration to `overlay.plugin_config.text.*` is tracked separately.
 
+Both captions show who sent the picture and when it was taken by default
+(`viewer.text_overlay_format: title caption who date location`). `who` is the
+part of the file name before the first ` - `, so `Ben Gnoinski - IMG2096.jpeg`
+is captioned `Ben Gnoinski`. Add `name` or `folder` to show the file name or its
+folder again; the web UI's **Appearance** page has a toggle for each field. See
+the Photo Caption section of the [overlay docs](overlay.md#photo-caption-text)
+for the full token list.
+
 The packages require Raspberry Pi OS **Trixie** or Ubuntu **24.04+**. On older
 releases (e.g. Bookworm) the typelib is absent, so the installer **soft-fails**:
 it prints a warning, skips the overlay packages, and Picframe runs unchanged

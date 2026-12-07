@@ -21,6 +21,7 @@ const showClock = ref(false)
 const showTextOnVideo = ref(false)
 const showTitle = ref(false)
 const showCaption = ref(false)
+const showWho = ref(false)
 const showName = ref(false)
 const showDate = ref(false)
 const showFolder = ref(false)
@@ -34,6 +35,7 @@ const syncControlsFromConfig = () => {
   const showTextStr = (viewerConfig.text_overlay_format || '').toLowerCase()
   showTitle.value = showTextStr.includes('title')
   showCaption.value = showTextStr.includes('caption')
+  showWho.value = showTextStr.includes('who')
   showName.value = showTextStr.includes('name')
   showDate.value = showTextStr.includes('date')
   showFolder.value = showTextStr.includes('folder')
@@ -57,6 +59,7 @@ const overlayPayload = () => {
   const textElements = []
   if (showTitle.value) textElements.push('title')
   if (showCaption.value) textElements.push('caption')
+  if (showWho.value) textElements.push('who')
   if (showName.value) textElements.push('name')
   if (showDate.value) textElements.push('date')
   if (showFolder.value) textElements.push('folder')
@@ -128,6 +131,12 @@ const controls: Array<{ id: string; ref: Ref<boolean>; labelKey: string; helperK
     ref: showCaption,
     labelKey: 'remote.overlays.textCaption',
     helperKey: 'remote.overlays.textCaptionHelper'
+  },
+  {
+    id: 'who',
+    ref: showWho,
+    labelKey: 'remote.overlays.textWho',
+    helperKey: 'remote.overlays.textWhoHelper'
   },
   {
     id: 'name',

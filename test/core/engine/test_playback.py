@@ -3738,3 +3738,58 @@ def test_engine_video_keeps_text_overlay_when_enabled(
     render_cmd = mock_renderer.execute.call_args.args[0]
     assert render_cmd.overlay.show_text is True
     assert render_cmd.overlay.text_string == "video.mp4"
+
+
+@pytest.mark.parametrize(
+    ("text_format", "filename", "expected"),
+    [
+        ("who", "Amanda Kerr - IMG2317.jpeg", "Amanda Kerr"),
+        ("who", "2026-11-26-beach.jpg", ""),
+        ("who date", "Amanda Kerr - IMG2317.jpeg", "Amanda Kerr - March 09, 2024"),
+        ("name", "Amanda Kerr - IMG2317.jpeg", "Amanda Kerr - IMG2317.jpeg"),
+    ],
+)
+def test_engine_caption_who_is_the_sender_from_the_file_name(
+    mock_event_publisher: MagicMock,
+    mock_event_subscriber: MagicMock,
+    mock_playlist_manager: MagicMock,
+    mock_renderer: MagicMock,
+    config: dict[str, Any],
+    text_format: str,
+    filename: str,
+    expected: str,
+) -> None:
+    """The ``who`` token shows the sender part of an uploaded file's name."""
+    config_repo = MagicMock()
+    config_repo.get_app_config_bool.side_effect = lambda key, default=False: {
+        "viewer.show_text_enabled": True,
+    }.get(key, default)
+    config_repo.get_app_config.side_effect = lambda key, default=None: {
+        "viewer.text_overlay_format": text_format,
+        "viewer.show_text_fm": "%B %d, %Y",
+        "model.locale": "en_US.utf8",
+    }.get(key, default)
+    media_item = MediaItem(
+        id=1,
+        filepath=f"/home/picframe/Pictures/uploads/{filename}",
+        media_type=MediaType.IMAGE,
+        filename=filename,
+        directory_id=1,
+        file_size=1024,
+        last_modified=1.0,
+        exif_datetime=1_710_000_000.0,
+    )
+    engine = PlaybackEngine(
+        mock_event_publisher,
+        mock_event_subscriber,
+        mock_playlist_manager,
+        mock_renderer,
+        config,
+        config_repository=config_repo,
+    )
+
+    with patch(
+        "picframe.core.engine.playback.format_datetime_for_locale",
+        return_value="March 09, 2024",
+    ):
+        assert engine._generate_text_string(media_item) == expected

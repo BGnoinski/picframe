@@ -18,8 +18,11 @@ logger = logging.getLogger(__name__)
 
 # The canonical keyword selector for the text overlay. Must match the seed in
 # `default_config.yaml` and the `RendererConfig` DTO default.
-_TEXT_OVERLAY_FORMAT_KEYWORDS = "title caption name date folder location"
-_TEXT_OVERLAY_KEYWORDS = ("title", "caption", "name", "date", "folder", "location")
+_TEXT_OVERLAY_FORMAT_KEYWORDS = "title caption who date location"
+_TEXT_OVERLAY_KEYWORDS = ("title", "caption", "who", "name", "date", "folder", "location")
+# The shipped default before the caption showed the sender instead of the file
+# name. Installs still holding exactly this value never chose it themselves.
+_PREVIOUS_TEXT_OVERLAY_FORMAT_DEFAULT = "title caption name date folder location"
 
 
 def _normalize_text_overlay_format_v2(conn: sqlite3.Connection) -> None:
@@ -27,7 +30,7 @@ def _normalize_text_overlay_format_v2(conn: sqlite3.Connection) -> None:
 
     Picframe 1.x stored a strftime string (e.g. ``"%b %d, %Y"``) in
     ``viewer.text_overlay_format``. Picframe 2.0 expects a space-separated list
-    of keywords (``title caption name date folder location``) and renders each
+    of keywords (``title caption who date location``) and renders each
     element by matching the keywords in :func:`_generate_text_string`. A legacy
     strftime value matches none of the keywords, so the overlay is always
     empty. This migration rewrites such values to the canonical keyword string
@@ -70,6 +73,44 @@ def _normalize_text_overlay_format_v2(conn: sqlite3.Connection) -> None:
         )
 
 
+def _caption_who_instead_of_name_v3(conn: sqlite3.Connection) -> None:
+    """Move installs on the old default caption to the new one.
+
+    The old default ``title caption name date folder location`` showed the
+    file name and folder under every picture. The new default shows the
+    sender (``who``) and date instead. Only a stored value equal to the old
+    default (ignoring case and spacing) is rewritten; any other value is a
+    user choice and is kept. The value may be JSON-encoded or a plain string;
+    the replacement is written JSON-encoded like the repository writes it.
+    """
+    row = conn.execute(
+        "SELECT value FROM app_config WHERE key = ?",
+        ("viewer.text_overlay_format",),
+    ).fetchone()
+    if row is None:
+        return
+    raw = row[0]
+    if not isinstance(raw, str):
+        return
+    try:
+        logical = json.loads(raw)
+    except (TypeError, json.JSONDecodeError):
+        logical = raw
+    if not isinstance(logical, str):
+        return
+    if logical.lower().split() != _PREVIOUS_TEXT_OVERLAY_FORMAT_DEFAULT.split():
+        return
+    conn.execute(
+        "UPDATE app_config SET value = ? WHERE key = ?",
+        (json.dumps(_TEXT_OVERLAY_FORMAT_KEYWORDS), "viewer.text_overlay_format"),
+    )
+    logger.info(
+        "Updated the default caption fields: %r -> %r",
+        logical,
+        _TEXT_OVERLAY_FORMAT_KEYWORDS,
+    )
+
+
 # Define the initial schema migration for config.db3
 CONFIG_MIGRATIONS = [
     Migration(
@@ -89,6 +130,10 @@ CONFIG_MIGRATIONS = [
     Migration(
         version=2,
         up_script=_normalize_text_overlay_format_v2,
+    ),
+    Migration(
+        version=3,
+        up_script=_caption_who_instead_of_name_v3,
     ),
 ]
 
