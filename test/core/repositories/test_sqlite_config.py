@@ -256,9 +256,9 @@ def test_v2_migration_rewrites_legacy_strftime_text_overlay_format(
     repo = SQLiteConfigRepository(str(db_path))
     try:
         migrated = repo.get_app_config("viewer.text_overlay_format")
-        assert migrated == "title caption name date folder location"
+        assert migrated == "title caption who date location"
         version = repo._conn.execute("SELECT version FROM schema_version").fetchone()["version"]
-        assert version == 2
+        assert version == 3
     finally:
         repo.close()
 
@@ -269,8 +269,7 @@ def test_v2_migration_rewrites_raw_legacy_strftime_value(tmp_path: Path) -> None
     repo = SQLiteConfigRepository(str(db_path))
     try:
         assert (
-            repo.get_app_config("viewer.text_overlay_format")
-            == "title caption name date folder location"
+            repo.get_app_config("viewer.text_overlay_format") == "title caption who date location"
         )
     finally:
         repo.close()
@@ -384,3 +383,39 @@ def test_purge_orphaned_directories_batches_past_999_limit(
     assert purged == total_dirs - active_count
     remaining = {d["id"] for d in config_repo.get_all_directories()}
     assert remaining == active_ids
+
+
+@pytest.mark.parametrize(
+    ("stored", "raw"),
+    [
+        ("title caption name date folder location", False),
+        ("title caption name date folder location", True),
+        ("  Title  Caption Name date folder LOCATION ", False),
+    ],
+)
+def test_v3_migration_moves_the_old_default_caption_to_who_and_date(
+    tmp_path: Path, stored: str, raw: bool
+) -> None:
+    """An install still on the old default caption gets the new default."""
+    db_path = _legacy_config_db(tmp_path, stored, raw=raw)
+    repo = SQLiteConfigRepository(str(db_path))
+    try:
+        assert repo.get_app_config("viewer.text_overlay_format") == (
+            "title caption who date location"
+        )
+    finally:
+        repo.close()
+
+
+@pytest.mark.parametrize(
+    "user_value",
+    ["title caption name date", "name date folder location title caption extra", "who date"],
+)
+def test_v3_migration_keeps_a_caption_the_user_chose(tmp_path: Path, user_value: str) -> None:
+    """Only the exact old default is rewritten; other values are user choices."""
+    db_path = _legacy_config_db(tmp_path, user_value)
+    repo = SQLiteConfigRepository(str(db_path))
+    try:
+        assert repo.get_app_config("viewer.text_overlay_format") == user_value
+    finally:
+        repo.close()

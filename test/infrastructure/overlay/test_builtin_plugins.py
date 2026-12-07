@@ -181,7 +181,7 @@ def test_text_plugin_schema_and_trigger() -> None:
     assert text.config_schema["justify"]["enum"] == ["L", "C", "R"]
     defaults = plugin_config_defaults(text.config_schema)
     assert defaults == {
-        "format": "title caption name date folder location",
+        "format": "title caption who date location",
         "date_format": "%b %d, %Y",
         "font_size": 40,
         "justify": "L",

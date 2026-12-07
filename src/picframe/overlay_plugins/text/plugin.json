@@ -1,7 +1,7 @@
 {
   "id": "text",
   "name": "Photo Caption",
-  "description": "Title/caption/name/date/folder/location text overlay. Auto-shows on each photo change, then hides via auto-hide.",
+  "description": "Title/caption/who/name/date/folder/location text overlay. Auto-shows on each photo change, then hides via auto-hide.",
   "icon": "📝",
   "trigger": ["icon", "media_change"],
   "position": "bottom-left",
@@ -10,9 +10,9 @@
   "config_schema": {
     "format": {
       "type": "string",
-      "default": "title caption name date folder location",
+      "default": "title caption who date location",
       "label": "Fields",
-      "help": "Space-separated tokens to show, in order: title caption name date folder location."
+      "help": "Space-separated tokens to show: title, caption, who, name, date, folder, location. who is the sender, the part of the file name before ' - ' (Ben for 'Ben - IMG2096.jpeg'); name is the whole file name; folder is the parent folder."
     },
     "date_format": {
       "type": "string",

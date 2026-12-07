@@ -146,8 +146,9 @@ expand it fullscreen.
 ### Photo Caption (text)
 
 The legacy pi3d text overlay, reimagined as an HTML widget. It shows the current
-photo's title, caption, file name, capture date, folder, and/or location —
-whichever fields you enable — joined with a separator. Unlike the pi3d overlay,
+photo's title, caption, sender, file name, capture date, folder, and/or
+location (whichever fields you enable), joined with a separator. By default it
+shows who sent the picture and when it was taken, not the file name. Unlike the pi3d overlay,
 the HTML version renders **above the video surface too**, so the same caption
 shows during video playback.
 
@@ -159,12 +160,30 @@ countdown; configure the duration with the panel's `idle_hide_seconds`.
 
 | Option | Type | Default | Notes |
 |---|---|---|---|
-| `format` | string | `title caption name date folder location` | Space-separated tokens to show, in order. |
+| `format` | string | `title caption who date location` | Space-separated tokens to show: `title`, `caption`, `who`, `name`, `date`, `folder`, `location`. They always appear in that order. See the token list below. |
 | `date_format` | string | `%b %d, %Y` | strftime-style format for the capture date. |
 | `font_size` | integer | `40` | Base text size in design pixels (scaled with the panel). |
 | `justify` | enum `L`/`C`/`R` | `L` | Text alignment: Left / Center / Right. |
 | `opacity` | number | `1.0` | Text opacity (0–1). |
 | `background_height` | number | `0.25` | Fraction of panel height (0–1) covered by the readability gradient at the bottom. |
+
+Caption tokens:
+
+| Token | Shows |
+|---|---|
+| `title` | The picture's embedded title (IPTC/XMP), if any. |
+| `caption` | The picture's embedded caption, if any. |
+| `who` | Who sent the picture: the part of the file name before the first ` - ` (space, hyphen, space). `Ben Gnoinski - IMG2096.jpeg` shows `Ben Gnoinski`. A file name without that separator shows nothing; hyphens without spaces around them, as in `2026-11-26.jpg`, do not count. |
+| `name` | The whole file name. |
+| `date` | The capture date, in `date_format`. |
+| `folder` | The name of the folder holding the file. |
+| `location` | The place name looked up from the picture's GPS position. |
+
+The same tokens drive the legacy pi3d caption through `viewer.text_overlay_format`
+(default `title caption who date location`), which is what shows under each
+picture while this plugin is not enabled. An install that still had the old
+default, `title caption name date folder location`, is moved to the new default
+when picframe starts; any other value is left as you set it.
 
 ### Wi-Fi (wifi)
 
