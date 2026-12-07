@@ -22,6 +22,8 @@ from picframe.core.renderers.overlay_ipc import (
     ReloadCommand,
     SetConfigCommand,
     SetOpacityCommand,
+    SettingsRequestEvent,
+    SettingsResultCommand,
     ShutdownCommand,
     VisiblePluginsChangedEvent,
     parse_overlay_ipc_message,
@@ -215,3 +217,24 @@ def test_network_result_command_round_trips() -> None:
     parsed = parse_overlay_ipc_message(cmd.to_json())
     assert parsed == cmd
     assert json.loads(cmd.to_json())["type"] == "network_result"
+
+
+def test_settings_request_event_round_trips() -> None:
+    event = SettingsRequestEvent(request_id="s1", request="set", setting="uploads", value=True)
+    parsed = parse_overlay_ipc_message(event.to_json())
+    assert parsed == event
+    assert json.loads(event.to_json())["type"] == "settings_request"
+
+
+def test_settings_request_event_repr_hides_password() -> None:
+    event = SettingsRequestEvent(request_id="s1", request="set_password", password="secret")
+    assert "secret" not in repr(event)
+
+
+def test_settings_result_command_round_trips() -> None:
+    cmd = SettingsResultCommand(
+        request_id="s1", request="status", ok=True, data={"uploads": True, "slide_seconds": 30.0}
+    )
+    parsed = parse_overlay_ipc_message(cmd.to_json())
+    assert parsed == cmd
+    assert json.loads(cmd.to_json())["type"] == "settings_result"

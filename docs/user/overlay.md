@@ -90,7 +90,7 @@ icon's accessibility label.
 
 ## Built-in plugins
 
-Five plugins ship with picframe and are copied to
+Six plugins ship with picframe and are copied to
 `~/.picframe/overlay-plugins/` by `picframe init`. Activate the ones you want from
 the **Appearance** tab (Touch Overlay → Overlay plugins), configure their
 options and panel layout under **Settings → Touch Overlay**, and pick the
@@ -180,6 +180,39 @@ icon again, tap anywhere outside it, or leave it untouched for 60 seconds. For
 the last 10 seconds it shows a countdown, and any tap on the panel keeps it
 open; it also stays open while a scan or connection is still running. It has no options. Activate it from the **Appearance**
 tab like any other plugin.
+
+### Settings (settings)
+
+Changes a few everyday settings from the frame's own touchscreen, so the frame
+can be looked after without a phone or computer. It is on by default (the gear
+icon in the dock). Every change applies straight away, the same as saving it
+on the web Settings page:
+
+- **Change pictures every**: 10 s, 30 s, 1, 2, 5, 10 or 30 minutes
+  (`model.time_delay`). A time set on the web page that is not one of these is
+  shown below the choices and kept until you pick one.
+- **Picture fit**: *Whole picture, blurred edges* (the default:
+  `viewer.fit` and `viewer.blur_edges` on, `viewer.mat_images` off), *Fill the
+  screen and crop* (all three off) or *Mat frame* (`viewer.mat_images` 0.01,
+  fit and blurred edges off). Any other mix set on the web page shows as
+  Custom until you pick one. The picture on screen is redrawn with the new fit.
+- **Clock**: 12-hour or 24-hour (the clock widget's Hour format).
+- **Photo uploads from phones**: turns `model.ingest_enabled` on or off. While
+  on, the panel shows the upload page address and a QR code for it.
+- **Web password**: shows whether the web pages ask for a password. Set
+  password (or Change password) asks for the new password twice on the
+  on-screen keyboard; protection that was off is turned on for the Settings
+  page, protection that was on keeps its scope. Turn off asks again, then turns
+  protection off and forgets the password. While the password protects the
+  Settings page, **Ask for the password to upload** sets
+  `model.ingest_upload_auth`.
+
+Anyone who can touch the frame can change these, including the web password:
+that is deliberate, the same as the Wi-Fi panel and the dock's reboot and
+shutdown actions. The panel can change only the settings listed here. It
+opens, closes and times out like the Wi-Fi panel (Close, its dock icon, a tap
+outside it, or 60 seconds untouched with a 10 second countdown), and opening
+one of the two closes the other.
 
 ## Managing plugins from the web UI
 

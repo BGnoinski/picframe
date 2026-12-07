@@ -368,6 +368,16 @@ export class Dock {
     this.callbacks.onVisiblePluginsChange(next)
   }
 
+  /** Collapse every listed plugin that is visible, with one re-render and one
+   * `onVisiblePluginsChange` (so one persist). No-op when none is visible. */
+  hidePlugins(pluginIds: string[]): void {
+    const next = this.visiblePlugins.filter(id => !pluginIds.includes(id))
+    if (next.length === this.visiblePlugins.length) return
+    this.visiblePlugins = next
+    this.render()
+    this.callbacks.onVisiblePluginsChange(next)
+  }
+
   /** Ensure a plugin is expanded but held hidden (``--idle``) until a later
    * wake reveals it (#757). Used by the shell's ``media_change`` driver: the
    * panel is mounted immediately (so its iframe can load + receive the media

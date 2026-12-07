@@ -207,7 +207,13 @@ def run_picframe(
     overlay_enabled = bool(overlay_config_section.get("enabled", False))
     display_output_watcher = None
     from picframe.core.renderers.webkit_overlay_renderer import WebKitOverlayRenderer
+    from picframe.core.services.basic_auth import BasicAuthStore
+    from picframe.core.services.frame_settings import FrameSettings
     from picframe.infrastructure.overlay.plugin_loader import PluginLoader
+
+    # One web password store for the web app and the touchscreen Settings
+    # panel, so both read and write the same basic_auth.json.
+    auth_store = BasicAuthStore(resource_paths)
 
     overlay_plugin_dir = resource_paths.resolve(
         str(overlay_config_section.get("plugin_dir", "~/.picframe/overlay-plugins"))
@@ -223,6 +229,7 @@ def run_picframe(
         overlay_config=dict(overlay_config_section),
         time_fade=renderer_config.time_fade,
         network_manager=hal_adapters.network_manager,
+        frame_settings=FrameSettings(_config_repo, auth_store, event_bus),
     )
     if overlay_enabled and overlay_controller.is_available():
         logger.info("Starting overlay controller (WebKitGTK).")
@@ -289,6 +296,7 @@ def run_picframe(
         overlay_controller=overlay_controller,
         media_ingest_service=media_ingest_service,
         network_manager=hal_adapters.network_manager,
+        auth_store=auth_store,
     )
     web_server = WebServer(app, port=port)
 

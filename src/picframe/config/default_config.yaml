@@ -229,6 +229,7 @@ overlay:
   - clock
   - meta
   - wifi
+  - settings
   # Which plugins are currently expanded on screen (multi-widget, #752). A list
   # so several widgets can show at once; an empty list = dock only.
   visible_plugins:

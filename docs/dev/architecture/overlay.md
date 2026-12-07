@@ -154,6 +154,7 @@ Commands (Main → Worker):
 | `SetConfigCommand` | `config: dict` | Apply merged `overlay` config live (no restart) |
 | `ReloadCommand` | — | Re-scan plugins / reload shell after a change |
 | `NetworkResultCommand` | `request_id`, `request`, `ok`, `data`, `error` | Answer to a Wi-Fi plugin request; the worker pushes it to the `wifi` plugin as `picframe:data` with key `network` |
+| `SettingsResultCommand` | `request_id`, `request`, `ok`, `data`, `error` | Answer to a Settings plugin request; the worker pushes it to the `settings` plugin as `picframe:data` with key `settings` |
 | `ShutdownCommand` | — | Clean worker shutdown |
 
 Events (Worker → Main):
@@ -165,6 +166,7 @@ Events (Worker → Main):
 | `OverlayErrorEvent` | `details: str`, `code: str?` | e.g. WebKitGTK init failure |
 | `VisiblePluginsChangedEvent` | `visible_plugins: tuple[str, ...]` | Dock toggle changed the expanded set → renderer republishes as `CommandEvent(SET_CONFIG, {overlay: {visible_plugins}})` (#765) |
 | `NetworkRequestEvent` | `request_id`, `request`, `ssid`, `password` | `status`/`scan`/`connect` from the built-in Wi-Fi plugin; the renderer runs it against `INetworkManager` on a short-lived thread and answers with `NetworkResultCommand`. The password is excluded from `repr` |
+| `SettingsRequestEvent` | `request_id`, `request`, `setting`, `value`, `password` | `status`/`set`/`set_password`/`clear_password` from the built-in Settings plugin; the renderer runs it against `FrameSettings` on a short-lived thread and answers with `SettingsResultCommand`. The password is excluded from `repr` |
 | `OnScreenPluginsChangedEvent` | `on_screen_plugins: tuple[str, ...]` | On-screen (runtime) visibility changed (auto-hide fade/wake/`media_change` re-arm/toggle) → renderer republishes as `OverlayVisibilityChangedEvent` (runtime channel, **not** persisted) so the Remote tab tile highlights mirror the dock icon (#766) |
 
 `parse_overlay_ipc_message()` returns `None` for malformed JSON or unknown
@@ -186,7 +188,7 @@ overlay:
   enabled: true
   backend: webkit
   plugin_dir: ~/.picframe/overlay-plugins
-  enabled_plugins: [clock, meta, wifi]
+  enabled_plugins: [clock, meta, wifi, settings]
   visible_plugin: clock          # null = dock only
   display_mode: auto_hide        # persistent | auto_hide
   enabled_input_types: [touch, mouse, keyboard]
@@ -637,7 +639,8 @@ The shell pushes data into the active plugin's iframe via `postMessage`
 
 ### Wi-Fi plugin network channel
 
-The **wifi** plugin is the only plugin that sends requests back to the frame.
+The **wifi** plugin sends network requests back to the frame (the **settings**
+plugin has its own channel, below).
 It posts `{ type: 'picframe:network', request_id, request, ssid?, password? }`
 to the shell. The shell relays it over the bridge as `__network` only when the
 message came from the `wifi` plugin's own iframe (`Dock.pluginIdForWindow`),
@@ -657,6 +660,63 @@ panel.
 
 The channel needs no web UI password: it is only reachable from the frame's
 own screen, like the danger-menu reboot and shutdown actions.
+
+### Settings plugin channel
+
+The **settings** plugin changes a fixed handful of settings and uses its own
+channel, built the same way as the Wi-Fi one. It posts
+`{ type: 'picframe:settings', request_id, request, setting?, value?, password? }`;
+the shell relays it as `__settings` only from the `settings` plugin's iframe,
+passing only those fields and only a boolean, finite number or string `value`
+(anything else becomes `null`). The worker drops any `__settings` message whose
+plugin is not `settings` or whose request is not `status`, `set`,
+`set_password` or `clear_password`, and again replaces a non-scalar value with
+`null`.
+
+The renderer hands the request to `core/services/frame_settings.py`
+(`FrameSettings`), which holds the allowlist. The plugin names a setting, never
+a config key; the service maps it:
+
+| Setting | Values | Writes |
+|---|---|---|
+| `slide_seconds` | 10, 30, 60, 120, 300, 600, 1800 | `model.time_delay` |
+| `picture_fit` | `blur`, `crop`, `mat` | `viewer.fit`, `viewer.blur_edges`, `viewer.mat_images` (`mat` restores `0.01`) |
+| `clock_format` | `12h`, `24h` | `overlay.plugin_config.clock.clock_format` |
+| `uploads` | boolean | `model.ingest_enabled` |
+| `upload_auth` | boolean | `model.ingest_upload_auth` |
+
+Config changes take the web API's path: the flat keys are stored in the config
+repository first (the event bus is asynchronous, so the answer must not depend
+on it), then a `CommandEvent(SET_CONFIG, nested)` lets `ConfigService` publish
+`StateEvent(CONFIG_CHANGED)`, `RendererConfigUpdatedEvent` and
+`OverlayConfigChangedEvent`. So `time_delay` is picked up by
+`PlaybackEngine._refresh_model_timing`, the picture fit keys are in the
+engine's live-refresh signature (the current picture is redrawn), the clock
+widget gets its new config, and the ingest worker and upload routes read
+`model.ingest_*` on every use.
+
+`set_password` and `clear_password` go through `BasicAuthStore`, which
+`main.py` now builds once and passes to both `create_app` and `FrameSettings`.
+The store keeps the password as plaintext JSON in `basic_auth.json` (the same
+as the web Settings page) and re-reads it on every web request, so a change
+applies at once. `set_password` keeps an existing scope and username and turns
+protection that was off on for `settings`; `clear_password`
+(`BasicAuthStore.clear`) sets the scope to `none` and empties the password.
+Every answer is the settings snapshot (whether a password is set and its scope,
+never the password itself) plus `upload`: hostname, IP address, web port and
+the upload QR rows, read from `INetworkManager` the same way as the Wi-Fi
+plugin's. Like the Wi-Fi channel it needs no web password: whoever can touch the
+frame can change these.
+
+### Interactive panels
+
+The Wi-Fi and Settings panels take touches, unlike display widgets. While
+either is open the shell marks its panel `pf-plugin-panel--interactive` and
+sets `pf-root--panel-open` on the root, which lifts the panel layer above the
+veil (still below the dock). A tap on the veil closes the open interactive
+panel, and so does a `picframe:close` message from that panel. Opening one from
+the dock closes the other, through `Dock.hidePlugins`, so only one persist of
+`visible_plugins` is sent.
 
 ### Content sizing & alignment convention
 

@@ -68,6 +68,10 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_TOGGLE,
     NETWORK_REQUEST_CONNECT,
     NETWORK_REQUEST_SCAN,
+    SETTINGS_REQUEST_CLEAR_PASSWORD,
+    SETTINGS_REQUEST_SET,
+    SETTINGS_REQUEST_SET_PASSWORD,
+    SETTINGS_REQUEST_STATUS,
     InputEvent,
     MediaChangedCommand,
     NetworkRequestEvent,
@@ -80,10 +84,13 @@ from picframe.core.renderers.overlay_ipc import (
     ReloadCommand,
     SetConfigCommand,
     SetOpacityCommand,
+    SettingsRequestEvent,
+    SettingsResultCommand,
     ShutdownCommand,
     VisiblePluginsChangedEvent,
     parse_overlay_ipc_message,
 )
+from picframe.core.services.frame_settings import FrameSettings, FrameSettingsError
 from picframe.core.utils.qr_code import qr_matrix
 from picframe.infrastructure.os import egl_probe
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
@@ -330,6 +337,7 @@ class WebKitOverlayRenderer(IOverlayController):
         overlay_config: dict[str, Any] | None = None,
         time_fade: float = 2.0,
         network_manager: INetworkManager | None = None,
+        frame_settings: FrameSettings | None = None,
     ) -> None:
         self._publisher = event_publisher
         self._subscriber = event_subscriber
@@ -349,6 +357,10 @@ class WebKitOverlayRenderer(IOverlayController):
         # ``None`` when the host has no network manager; requests then fail
         # with a readable error instead of hanging the plugin.
         self._network_manager = network_manager
+        # Answers requests from the built-in Settings plugin. ``None`` when the
+        # renderer was built without it; requests then fail with a readable
+        # error.
+        self._frame_settings = frame_settings
 
         self._socket_path = f"/tmp/picframe_overlay_{os.getpid()}.sock"
         self._worker_process: subprocess.Popen[str] | None = None
@@ -672,6 +684,8 @@ class WebKitOverlayRenderer(IOverlayController):
             )
         elif isinstance(event, NetworkRequestEvent):
             self._start_network_request(event)
+        elif isinstance(event, SettingsRequestEvent):
+            self._start_settings_request(event)
         elif isinstance(event, OnScreenPluginsChangedEvent):
             # The on-screen (runtime) visibility of expanded plugins changed
             # (#766) — an auto-hide fade, wake, media_change re-arm, or toggle.
@@ -761,6 +775,87 @@ class WebKitOverlayRenderer(IOverlayController):
         return NetworkResultCommand(
             request_id=event.request_id, request=event.request, ok=True, data=data
         )
+
+    def _start_settings_request(self, event: SettingsRequestEvent) -> None:
+        """Answer a Settings plugin request on a short-lived thread.
+
+        Each answer reads the network status for the upload address, which
+        runs ``nmcli``, so it must not block the IPC listener thread.
+        """
+        threading.Thread(
+            target=lambda: self._send_command(self._handle_settings_request(event)),
+            name="OverlaySettingsRequest",
+            daemon=True,
+        ).start()
+
+    def _handle_settings_request(self, event: SettingsRequestEvent) -> SettingsResultCommand:
+        """Run a Settings plugin request against :class:`FrameSettings`.
+
+        Every answer carries the full settings snapshot (never the password)
+        plus ``upload``: the frame's addresses, web port and upload QR code.
+        """
+        if self._frame_settings is None:
+            return SettingsResultCommand(
+                request_id=event.request_id,
+                request=event.request,
+                ok=False,
+                error="Settings are not available on this frame.",
+            )
+        try:
+            if event.request == SETTINGS_REQUEST_SET:
+                snapshot = self._frame_settings.set_value(event.setting, event.value)
+            elif event.request == SETTINGS_REQUEST_SET_PASSWORD:
+                snapshot = self._frame_settings.set_password(event.password)
+            elif event.request == SETTINGS_REQUEST_CLEAR_PASSWORD:
+                snapshot = self._frame_settings.clear_password()
+            elif event.request == SETTINGS_REQUEST_STATUS:
+                snapshot = self._frame_settings.snapshot()
+            else:
+                raise FrameSettingsError(f"Unknown request: {event.request!r}")
+        except FrameSettingsError as exc:
+            logger.warning(f"WebKitOverlayRenderer: settings {event.request} refused: {exc}")
+            return SettingsResultCommand(
+                request_id=event.request_id, request=event.request, ok=False, error=str(exc)
+            )
+        except Exception as exc:
+            # Always answer, or the panel waits out its full request timeout.
+            logger.error(
+                f"WebKitOverlayRenderer: settings {event.request} failed unexpectedly: {exc}",
+                exc_info=True,
+            )
+            return SettingsResultCommand(
+                request_id=event.request_id,
+                request=event.request,
+                ok=False,
+                error="The frame could not change the setting.",
+            )
+        return SettingsResultCommand(
+            request_id=event.request_id,
+            request=event.request,
+            ok=True,
+            data={**snapshot, "upload": self._upload_info()},
+        )
+
+    def _upload_info(self) -> dict[str, Any]:
+        """Return where the upload page can be reached, for the Settings panel."""
+        info: dict[str, Any] = {
+            "hostname": None,
+            "ip_address": None,
+            "web_port": self._ws_port,
+            "upload_qr": None,
+        }
+        if self._network_manager is None:
+            return info
+        try:
+            status = self._network_manager.status()
+        except Exception as exc:
+            logger.warning(f"WebKitOverlayRenderer: Could not read the network status: {exc}")
+            return info
+        if status.connected:
+            info["hostname"] = status.hostname
+            info["ip_address"] = status.ip_address
+            info["upload_qr"] = self._upload_qr(status)
+        return info
 
     def _upload_qr(self, status: NetworkStatus) -> list[str] | None:
         """

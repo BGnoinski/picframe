@@ -112,6 +112,23 @@ class BasicAuthStore:
             password=next_password,
             scope=next_scope,
         )
+        self._write(settings)
+        return settings
+
+    def clear(self) -> BasicAuthSettings:
+        """Turn password protection off and forget the stored password.
+
+        :meth:`update` keeps the stored password when given an empty one, so it
+        cannot remove it. The username is kept.
+
+        Returns:
+            BasicAuthSettings: The settings now stored.
+        """
+        settings = BasicAuthSettings(username=self.load().username, password="", scope="none")
+        self._write(settings)
+        return settings
+
+    def _write(self, settings: BasicAuthSettings) -> None:
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(
             json.dumps(
@@ -126,7 +143,6 @@ class BasicAuthStore:
             ),
             encoding="utf-8",
         )
-        return settings
 
     def verify_authorization_header(self, header: str | None) -> bool:
         settings = self.load()

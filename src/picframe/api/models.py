@@ -540,7 +540,9 @@ class OverlayConfig(BaseModel):
     enabled: bool = True
     backend: Literal["webkit"] = "webkit"
     plugin_dir: str = "~/.picframe/overlay-plugins"
-    enabled_plugins: list[str] = Field(default_factory=lambda: ["clock", "meta", "wifi"])
+    enabled_plugins: list[str] = Field(
+        default_factory=lambda: ["clock", "meta", "wifi", "settings"]
+    )
     visible_plugins: list[str] = Field(default_factory=lambda: ["clock"])
     enabled_input_types: list[str] = Field(default_factory=lambda: ["touch", "mouse", "keyboard"])
     key_bindings: OverlayKeyBindings = Field(default_factory=OverlayKeyBindings)

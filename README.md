@@ -39,7 +39,8 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - optional local hardware input support
 - Touch overlay & plugins (WebKitGTK, on by default)
   - touch / mouse / keyboard playback control over photos and video
-  - pluggable HTML widgets: Clock, Photo Info (+ GPS map), Photo Caption, Weather, Wi-Fi setup
+  - pluggable HTML widgets: Clock, Photo Info (+ GPS map), Photo Caption, Weather, Wi-Fi setup,
+    and a touchscreen Settings panel (picture timing and fit, clock, uploads, web password)
   - per-plugin position, size, opacity, and idle-fade layout
 - Media ingest (off by default)
   - upload photos and videos from a phone or computer browser on the Upload page

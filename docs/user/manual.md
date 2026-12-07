@@ -755,6 +755,22 @@ first-time setup with no known network, a captive-portal tool such as
 no saved network is reachable and offers a setup page from a phone. It is
 independent of Picframe.
 
+### Touchscreen Settings Panel
+
+With the touch overlay enabled, the built-in **Settings** overlay plugin (the
+gear icon in the dock, on by default) changes a few settings from the frame
+itself: how often pictures change (`model.time_delay`, from a list of presets),
+picture fit (whole picture with blurred edges, fill and crop, or mat frame),
+the clock's 12- or 24-hour format, photo uploads (`model.ingest_enabled`), and
+the web password. Changes apply straight away, through the same path as the
+web Settings page.
+
+The web password is the same Basic Auth password the web Settings page edits,
+stored in `basic_auth.json` in the data directory. Setting it from the frame
+turns protection on for the Settings page if it was off, and keeps the scope
+if it was on; turning it off also removes the stored password. Anyone who can
+touch the frame can change it. See the Touch Overlay & Plugins guide.
+
 ### Home Assistant / MQTT
 
 MQTT is optional. When `mqtt.use_mqtt` is enabled, the next-generation runtime
@@ -842,6 +858,7 @@ with a blurred, zoomed copy of the same picture (`viewer.fit: true`,
 they fill the screen, turn `fit` and `blur_edges` off. To frame pictures with a
 mat instead, turn `blur_edges` off and set `mat_images` back to `0.01` (the
 earlier default): blurred edges take priority over mats when both are on.
+The touchscreen Settings panel offers these three choices under Picture fit.
 
 Viewer matting settings apply during image rendering only. When
 `viewer.mat_images` enables matting, Picframe loads the image with EXIF

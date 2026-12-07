@@ -45,6 +45,8 @@ from picframe.core.renderers.overlay_ipc import (
     PlaybackStateChangedCommand,
     ReadyEvent,
     SetConfigCommand,
+    SettingsRequestEvent,
+    SettingsResultCommand,
     VisiblePluginsChangedEvent,
 )
 from picframe.core.renderers.webkit_overlay_renderer import (
@@ -53,6 +55,7 @@ from picframe.core.renderers.webkit_overlay_renderer import (
     _layer_shell_typelib_present,
     _resolve_layer_shell_so,
 )
+from picframe.core.services.frame_settings import FrameSettingsError
 from picframe.core.utils.qr_code import qr_matrix
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
 
@@ -1446,3 +1449,157 @@ def test_start_worker_reports_an_error_when_the_system_mesa_also_fails(
     assert renderer._running is False
     event = mock_publisher.publish.call_args.args[0]
     assert "no display" in event.message
+
+
+def _settings_renderer(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    frame_settings: Any,
+    network_manager: Any = None,
+) -> WebKitOverlayRenderer:
+    return WebKitOverlayRenderer(
+        event_publisher=mock_publisher,
+        event_subscriber=mock_subscriber,
+        plugin_loader=plugin_loader,
+        html_dir=str(tmp_path),
+        plugin_dir=str(tmp_path),
+        ws_port=8123,
+        network_manager=network_manager,
+        frame_settings=frame_settings,
+    )
+
+
+def test_settings_request_without_service_reports_error(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, None)
+    result = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s1", request="status")
+    )
+    assert result.ok is False
+    assert result.request_id == "s1"
+    assert "not available" in result.error
+
+
+def test_settings_requests_are_routed_to_the_service(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.snapshot.return_value = {"uploads": False}
+    service.set_value.return_value = {"uploads": True}
+    service.set_password.return_value = {"password_set": True}
+    service.clear_password.return_value = {"password_set": False}
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+
+    status = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s1", request="status")
+    )
+    changed = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s2", request="set", setting="uploads", value=True)
+    )
+    password = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s3", request="set_password", password="pw")
+    )
+    cleared = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s4", request="clear_password")
+    )
+
+    service.set_value.assert_called_once_with("uploads", True)
+    service.set_password.assert_called_once_with("pw")
+    service.clear_password.assert_called_once_with()
+    no_network = {"hostname": None, "ip_address": None, "web_port": 8123, "upload_qr": None}
+    assert status == SettingsResultCommand(
+        request_id="s1", request="status", ok=True, data={"uploads": False, "upload": no_network}
+    )
+    assert changed.data == {"uploads": True, "upload": no_network}
+    assert password.data["password_set"] is True
+    assert cleared.data["password_set"] is False
+
+
+def test_settings_answer_carries_the_upload_address(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.snapshot.return_value = {}
+    manager = MagicMock()
+    manager.status.return_value = NetworkStatus(
+        connected=True, hostname="picframe.local", ip_address="192.168.1.42"
+    )
+    renderer = _settings_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, service, manager
+    )
+
+    result = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s1", request="status")
+    )
+
+    assert result.data["upload"] == {
+        "hostname": "picframe.local",
+        "ip_address": "192.168.1.42",
+        "web_port": 8123,
+        "upload_qr": qr_matrix("http://192.168.1.42:8123/upload"),
+    }
+
+
+def test_settings_answer_survives_a_network_status_failure(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.snapshot.return_value = {"uploads": True}
+    manager = MagicMock()
+    manager.status.side_effect = NetworkError("nmcli missing")
+    renderer = _settings_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, service, manager
+    )
+
+    result = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s1", request="status")
+    )
+
+    assert result.ok is True
+    assert result.data["upload"]["ip_address"] is None
+
+
+def test_settings_request_refusal_and_failure_are_answered(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    service = MagicMock()
+    service.set_value.side_effect = FrameSettingsError("clock_format must be 12h or 24h.")
+    service.set_password.side_effect = RuntimeError("disk full")
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+
+    refused = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s1", request="set", setting="clock_format", value="9h")
+    )
+    with caplog.at_level(logging.INFO):
+        failed = renderer._handle_settings_request(
+            SettingsRequestEvent(request_id="s2", request="set_password", password="pw-secret")
+        )
+    unknown = renderer._handle_settings_request(
+        SettingsRequestEvent(request_id="s3", request="reboot")
+    )
+
+    assert refused.ok is False
+    assert refused.error == "clock_format must be 12h or 24h."
+    assert failed.ok is False
+    assert failed.error == "The frame could not change the setting."
+    assert "pw-secret" not in caplog.text
+    assert unknown.ok is False
+
+
+def test_settings_request_event_is_answered_over_ipc(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    service = MagicMock()
+    service.snapshot.return_value = {"uploads": False}
+    renderer = _settings_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path, service)
+    conn = MagicMock()
+    renderer._conn = conn
+    with patch.object(wor.threading, "Thread") as thread_cls:
+        thread_cls.side_effect = lambda target, **kwargs: MagicMock(start=target)
+        renderer._handle_event(SettingsRequestEvent(request_id="s1", request="status"))
+    sent = SettingsResultCommand.from_dict(json.loads(conn.send.call_args[0][0]))
+    assert sent.request_id == "s1"
+    assert sent.ok is True
