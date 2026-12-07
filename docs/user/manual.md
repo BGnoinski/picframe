@@ -432,7 +432,11 @@ in-process renderer config update; MQTT reconnects when `mqtt.*` changes; the
 media monitor reloads `pic_dir`, link-following, and media extensions; GPIO
 inputs reconfigure in place; `viewer.max_software_decode_resolution` and
 `viewer.video_fit_display` affect future GStreamer video starts; and
-`viewer.display_hdmi` retargets display-power commands. Backend toggles
+`viewer.display_hdmi` retargets display-power commands. `viewer.display_hdmi`
+defaults to `auto`, which uses the output the compositor reports (the first
+enabled one, for example `DSI-2` on the Touch Display 2); an install that still
+carries the old `HDMI-A-1` default on a host without that output is treated the
+same way. Backend toggles
 `viewer.use_glx` and `viewer.use_sdl2` are not live Apply controls. When they
 change, Settings shows a restart-required dialog; if `picframe.service` is
 active and sudoers allows it, Picframe can save and restart the service, otherwise

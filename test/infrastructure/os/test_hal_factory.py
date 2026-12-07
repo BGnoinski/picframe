@@ -201,3 +201,43 @@ def test_create_wake_input_listener_mock_on_non_linux() -> None:
     with patch.object(sys, "platform", "darwin"):
         listener = HALFactory._create_wake_input_listener()
         assert isinstance(listener, MockWakeInputListener)
+
+
+@patch("picframe.infrastructure.os.hal_factory.HALFactory._is_raspberry_pi", return_value=False)
+@patch("picframe.infrastructure.os.hal_factory.HALFactory._is_wayland", return_value=True)
+@patch("picframe.infrastructure.os.hal_factory.HALFactory._is_x11", return_value=False)
+@patch("picframe.infrastructure.os.hal_factory.HALFactory._has_wlr_randr", return_value=True)
+@patch(
+    "picframe.infrastructure.os.hal_factory.WaylandDisplayOutput.resolve_name",
+    return_value="DSI-2",
+)
+def test_hal_factory_wayland_drives_the_resolved_output(
+    mock_resolve: Any, mock_wlr: Any, mock_x11: Any, mock_wayland: Any, mock_rpi: Any
+) -> None:
+    """The display power adapter targets the output "auto" resolved to."""
+    from picframe.infrastructure.os.wayland_output import WaylandDisplayOutput
+    from picframe.infrastructure.os.wayland_power import WaylandDisplayPower
+
+    with (
+        patch.object(sys, "platform", "linux"),
+        patch.dict("os.environ", {"XDG_SESSION_TYPE": "wayland"}),
+    ):
+        adapters = HALFactory.create_adapters(display_output="auto")
+
+    mock_resolve.assert_called_once_with("auto")
+    assert isinstance(adapters.display_output, WaylandDisplayOutput)
+    assert adapters.display_output_name == "DSI-2"
+    assert isinstance(adapters.display_power, WaylandDisplayPower)
+    assert adapters.display_power._display_output == "DSI-2"
+
+
+def test_hal_factory_mock_platform_uses_the_mock_output_adapter() -> None:
+    """Mock platforms report no outputs; the default name stays HDMI-A-1."""
+    from picframe.infrastructure.os.mock_adapters import MockDisplayOutput
+
+    with patch.object(sys, "platform", "darwin"):
+        adapters = HALFactory.create_adapters(display_output="HDMI-A-2")
+
+    assert isinstance(adapters.display_output, MockDisplayOutput)
+    assert adapters.display_output.resolve_name("HDMI-A-2") == "HDMI-A-2"
+    assert adapters.display_output.resolve_name("auto") == "HDMI-A-1"

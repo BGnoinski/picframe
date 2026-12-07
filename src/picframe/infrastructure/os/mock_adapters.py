@@ -11,8 +11,10 @@ from collections.abc import Callable
 from typing import Any
 
 from picframe.core.exceptions import NetworkError
+from picframe.core.models.display import OutputInfo, resolve_output_name
 from picframe.core.models.network import NetworkStatus, WifiNetwork
 from picframe.core.ports import (
+    IDisplayOutput,
     IDisplayPower,
     IHardwareInput,
     INetworkManager,
@@ -64,6 +66,18 @@ class MockDisplayPower(IDisplayPower):
     def set_display_output(self, display_output: str) -> None:
         """Accept display-output retargeting for parity with real adapters."""
         logger.info(f"MockDisplayPower: Display output set to {display_output}.")
+
+
+class MockDisplayOutput(IDisplayOutput):
+    """Mock implementation of IDisplayOutput: no outputs are known."""
+
+    def list_outputs(self) -> list[OutputInfo]:
+        """Report no outputs; the configured name is used unchanged."""
+        return []
+
+    def resolve_name(self, configured: str) -> str:
+        """Resolve the configured name against an empty output list."""
+        return resolve_output_name(configured, [])
 
 
 class MockHardwareInput(IHardwareInput):

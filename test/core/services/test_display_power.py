@@ -224,3 +224,27 @@ def test_display_power_manager_retargets_display_output_on_viewer_config_change(
     )
 
     mock_adapter.set_display_output.assert_called_once_with("HDMI-A-2")
+
+
+def test_display_power_manager_resolves_auto_output_on_viewer_config_change() -> None:
+    mock_bus = MagicMock()
+    mock_adapter = MagicMock()
+    mock_config_repo = MagicMock()
+    mock_config_repo.get_app_config.return_value = "auto"
+    resolver = MagicMock(return_value="DSI-2")
+    manager = DisplayPowerManager(
+        mock_bus,
+        mock_adapter,
+        config_repository=mock_config_repo,
+        output_resolver=resolver,
+    )
+
+    manager._handle_state_event(
+        StateEvent(
+            state=State.CONFIG_CHANGED,
+            payload={"updated_sections": ["viewer"]},
+        )
+    )
+
+    resolver.assert_called_once_with("auto")
+    mock_adapter.set_display_output.assert_called_once_with("DSI-2")

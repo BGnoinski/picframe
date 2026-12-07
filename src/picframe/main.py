@@ -18,6 +18,7 @@ from picframe.api.app import create_app
 from picframe.api.server import WebServer
 from picframe.core.engine.playback import PlaybackEngine
 from picframe.core.events.bus import PriorityQueueEventBus
+from picframe.core.models.display import AUTO_OUTPUT
 from picframe.core.renderers.pi3d_renderer import Pi3dRenderer
 from picframe.core.repositories.sqlite_config import SQLiteConfigRepository
 from picframe.core.repositories.sqlite_media import SQLiteMediaRepository
@@ -76,13 +77,16 @@ def run_picframe(
     nested_config = config_service.get_nested_config()
 
     # 4. Initialize Hardware Abstraction Layer (HAL)
-    display_output = str(_config_repo.get_app_config("viewer.display_hdmi", "HDMI-A-1"))
+    configured_output = str(_config_repo.get_app_config("viewer.display_hdmi", AUTO_OUTPUT))
     hardware_input_config = nested_config.get("hardware_inputs", {})
     hal_adapters = HALFactory.create_adapters(
-        display_output=display_output,
+        display_output=configured_output,
         hardware_input_config=hardware_input_config,
         publisher=event_bus,
     )
+    # "auto" (and the old HDMI-A-1 default on a host without that output) is
+    # resolved against the compositor's outputs, e.g. DSI-2 for a touch panel.
+    display_output = hal_adapters.display_output_name
     logger.info(f"HAL Adapters injected: {hal_adapters}")
 
     # 5. Initialize Services
@@ -94,6 +98,7 @@ def run_picframe(
         hal_adapters.display_power,
         config_repository=_config_repo,
         event_publisher=event_bus,
+        output_resolver=hal_adapters.display_output.resolve_name,
     )
     from picframe.core.services.display_schedule import DisplayScheduleService
 

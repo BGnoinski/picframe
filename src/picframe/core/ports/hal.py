@@ -9,6 +9,7 @@ logic remains decoupled from specific OS implementations (e.g., Wayland, X11, ma
 from collections.abc import Callable
 from typing import Any, Protocol
 
+from picframe.core.models.display import OutputInfo
 from picframe.core.models.network import NetworkStatus, WifiNetwork
 
 
@@ -86,6 +87,34 @@ class IDisplayPower(Protocol):
 
     def set_display_output(self, display_output: str) -> None:
         """Update the display output targeted by power commands."""
+        ...
+
+
+class IDisplayOutput(Protocol):
+    """
+    Interface for inspecting the compositor's outputs.
+    """
+
+    def list_outputs(self) -> list[OutputInfo]:
+        """
+        List the outputs the compositor reports.
+
+        Returns:
+            list[OutputInfo]: One entry per output; empty when the outputs
+                              cannot be read.
+        """
+        ...
+
+    def resolve_name(self, configured: str) -> str:
+        """
+        Turn a configured output name (or "auto") into the output to drive.
+
+        Args:
+            configured: The ``viewer.display_hdmi`` value.
+
+        Returns:
+            str: The output name to use.
+        """
         ...
 
 
