@@ -591,6 +591,49 @@ def test_push_playback_state_to_shell_noop_without_surface() -> None:
     worker._push_playback_state_to_shell("PAUSED")  # must not raise
 
 
+def _finished_worker(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[str]]:
+    import picframe.infrastructure.overlay.overlay_worker as mod
+
+    monkeypatch.setattr(mod, "GLib", MagicMock())
+    monkeypatch.setattr(mod, "WEBKIT_AVAILABLE", True)
+    monkeypatch.setattr(mod, "_load_event_name", lambda le: le)
+    worker = make_worker()
+    worker._web_view = MagicMock()
+    worker._loop = MagicMock()
+    monkeypatch.setattr(worker, "_hide_gtk_cursor", lambda: None)
+    pushed: list[str] = []
+    monkeypatch.setattr(worker, "_push_to_shell", lambda js: pushed.append(js))
+    return worker, pushed
+
+
+def test_on_load_finished_replays_last_playback_state(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A playback state pushed before the shell booted is replayed on FINISHED,
+    so the dock does not start with the wrong Play/Pause icon."""
+    worker, pushed = _finished_worker(monkeypatch)
+
+    worker._push_playback_state_to_shell("PLAYING")
+    pushed.clear()
+    worker._on_load_changed(None, "FINISHED")
+
+    assert [js for js in pushed if "applyPlaybackState(" in js] == [
+        "if(window.picframe&&window.picframe.applyPlaybackState)"
+        '{window.picframe.applyPlaybackState("PLAYING");}'
+    ]
+
+
+def test_on_load_finished_without_playback_state_pushes_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Before any state arrives there is nothing to replay."""
+    worker, pushed = _finished_worker(monkeypatch)
+
+    worker._on_load_changed(None, "FINISHED")
+
+    assert not [js for js in pushed if "applyPlaybackState(" in js]
+
+
 # --- Clock extra-text file source (#761) ---
 
 

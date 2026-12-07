@@ -248,6 +248,9 @@ class OverlayWorker:
         # is the last value sent, kept only to log changes.
         self._clock_offset_timer_id: int | None = None
         self._clock_offset: int | None = None
+        # Last playback state from the renderer, replayed when the shell
+        # (re)loads: a push that arrived before the page booted was dropped.
+        self._last_playback_state: str | None = None
 
     # --- IPC plumbing (GTK-free, unit-tested) ---
 
@@ -676,6 +679,7 @@ class OverlayWorker:
         ``/ws/state`` WebSocket from the ``file://`` overlay surface, so the
         dock's Play/Pause icon and pause-pin stay in sync (#783).
         """
+        self._last_playback_state = state
         if self._web_view is None or not WEBKIT_AVAILABLE:
             logger.debug(
                 "Overlay push playback state skipped (no surface in headless mode): %s", state
@@ -1234,6 +1238,10 @@ class OverlayWorker:
             # A (re)loaded shell starts with no cached offset: send it now
             # rather than waiting up to one refresh interval.
             self._clock_offset_tick()
+            # The state push that announced playback usually arrives before the
+            # shell has booted and is dropped, leaving the dock on its default.
+            if self._last_playback_state is not None:
+                self._push_playback_state_to_shell(self._last_playback_state)
 
     def _on_load_failed(self, _web_view: Any, load_event: Any, error: Any) -> None:
         """Log a failed overlay load (e.g. a missing ``file://`` resource)."""

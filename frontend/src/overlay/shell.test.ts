@@ -587,6 +587,25 @@ describe('OverlayShell — pause pins the dock (#783)', () => {
     vi.advanceTimersByTime(60000)
     expect(dockIdle()).toBe(false)
   })
+
+  it('ignores signal states that are not playback states', () => {
+    bootPlugin()
+    // The /ws/state fallback forwards every StateEvent; the periodic
+    // STATS_UPDATED must not flip a running slideshow's icon to Play.
+    for (const signal of ['STATS_UPDATED', 'CONFIG_CHANGED', 'SLEEPING']) {
+      applyPlaybackState(signal)
+      expect(toggleButton()!.getAttribute('aria-label')).toBe('Pause')
+    }
+  })
+
+  it('keeps a paused dock pinned through signal states', () => {
+    bootPlugin()
+    applyPlaybackState('PAUSED')
+    applyPlaybackState('STATS_UPDATED')
+    vi.advanceTimersByTime(60000)
+    expect(dockIdle()).toBe(false)
+    expect(toggleButton()!.getAttribute('aria-label')).toBe('Play')
+  })
 })
 
 describe('OverlayShell - Wi-Fi plugin network relay', () => {

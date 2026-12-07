@@ -29,7 +29,7 @@ import {
   setOnScreenPlugins,
   setVisiblePlugins
 } from './bridge'
-import { Dock } from './dock'
+import { Dock, PLAYBACK_STATES } from './dock'
 import { readEnv } from './env'
 import { InputRouter } from './input'
 import { StateClient } from './state-client'
@@ -353,12 +353,15 @@ export class OverlayShell {
    * panel auto-hide is untouched — only the dock chrome is pinned.
    */
   private applyPlaybackState(state: string): void {
+    // The renderer's bridge path only forwards playback states, but the
+    // `/ws/state` fallback forwards every StateEvent, including the periodic
+    // STATS_UPDATED. Without this guard each one flipped the icon to Play and
+    // unpinned a paused dock while the slideshow kept running.
+    if (!PLAYBACK_STATES.has(state)) return
     const playing = this.dock.setPlaybackState(state)
     // The pin is specific to PAUSED (#783): IDLE/ERROR/etc. flip the icon to
     // Play (matching the UI Remote tab's `isPlaying`) but must NOT pin the dock
-    // — only an actual pause keeps the dock on screen as the indicator. Signal
-    // states (CONFIG_CHANGED/STATS_UPDATED) are filtered out by the renderer
-    // and never reach here.
+    // — only an actual pause keeps the dock on screen as the indicator.
     const paused = state === 'PAUSED'
     void playing // icon already applied via dock.setPlaybackState
     if (paused === this.isPaused) return

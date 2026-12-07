@@ -232,6 +232,19 @@ const DEFAULT_PANEL_HEIGHT = 'min(46vh, 360px)'
  * Play/Pause toggle (#783). Matches the UI Remote tab's `isPlaying` set. */
 const PLAYING_STATES = new Set(['PLAYING', 'TRANSITIONING', 'PREPARING_VIDEO'])
 
+/** Engine `State` names that describe playback. The other states (SLEEPING,
+ * CONFIG_CHANGED, STATS_UPDATED) are signals broadcast on the same `/ws/state`
+ * channel and say nothing about whether the slideshow is running, so they must
+ * not move the Play/Pause icon. Mirrors the renderer's `_PLAYBACK_STATES`. */
+export const PLAYBACK_STATES: ReadonlySet<string> = new Set([
+  'IDLE',
+  'PLAYING',
+  'PAUSED',
+  'TRANSITIONING',
+  'PREPARING_VIDEO',
+  'ERROR'
+])
+
 /** Order-independent id-set equality for `emitOnScreen`'s diff guard (#766).
  * The on-screen set is a set (membership is all that matters), so a wake that
  * re-adds a plugin in a different dock position must not re-emit. */
