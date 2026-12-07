@@ -23,6 +23,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from picframe.core.events.dto import CurrentMediaChangedEvent, State, StateEvent
+from picframe.core.models.media import MediaType
 from picframe.core.ports import IThermalSensor
 from picframe.core.renderers.gst_playback_policy import (
     DEFAULT_SOFTWARE_DECODE_LIMIT,
@@ -57,6 +59,7 @@ MAX_UPLOAD_NAME_BYTES = 200
 PROBE_TIMEOUT_SECONDS = 120.0
 FFMPEG_NICENESS = 10
 FFMPEG_STOP_TIMEOUT_SECONDS = 10.0
+PAUSE_REASON_VIDEO = "Waiting for the video to finish"
 # Attempts per file before an unexpected error moves it to the failed directory.
 MAX_ATTEMPTS = 3
 ERROR_BACKOFF_SECONDS = 5.0
@@ -314,6 +317,39 @@ class MediaIngestService:
         self._deferred: dict[str, float] = {}
         self._retry_messages: dict[str, str] = {}
         self._next_partial_sweep = 0.0
+        # Video decode and display share CPU cores and memory bandwidth with
+        # ffmpeg, so transcodes are held while a video is on screen and playing.
+        self._showing_video = False
+        self._playback_paused = False
+        self._video_active = threading.Event()
+
+    def on_current_media_changed(self, event: CurrentMediaChangedEvent) -> None:
+        """Track whether the frame is now showing a video."""
+        display_item = event.media_item
+        primary = getattr(display_item, "primary", None)
+        media_type = getattr(primary, "media_type", None)
+        with self._lock:
+            self._showing_video = media_type == MediaType.VIDEO
+            self._update_video_active()
+
+    def on_state_changed(self, event: StateEvent) -> None:
+        """Track whether playback is paused; a paused video does not need the CPU."""
+        if event.state == State.PAUSED:
+            paused = True
+        elif event.state in (State.PLAYING, State.TRANSITIONING, State.PREPARING_VIDEO):
+            paused = False
+        else:
+            return
+        with self._lock:
+            self._playback_paused = paused
+            self._update_video_active()
+
+    def _update_video_active(self) -> None:
+        """Set the video hold from the tracked media and playback state. Caller holds the lock."""
+        if self._showing_video and not self._playback_paused:
+            self._video_active.set()
+        else:
+            self._video_active.clear()
 
     @staticmethod
     def _read_hardware_model() -> str:
@@ -662,6 +698,7 @@ class MediaIngestService:
         partial_path = os.path.join(destination_dir, f".{output_name}{PARTIAL_SUFFIX}")
 
         self._wait_for_cool_cpu(filename)
+        self._wait_for_video_to_stop(filename)
         if not self._is_running:
             return
 
@@ -685,7 +722,8 @@ class MediaIngestService:
 
     def _run_ffmpeg(self, command: list[str], filename: str) -> tuple[bool, str]:
         """
-        Run ffmpeg at low priority, pausing it while the CPU is too hot.
+        Run ffmpeg at low priority, pausing it while the CPU is too hot or a
+        video is playing.
 
         Returns:
             tuple[bool, str]: Whether ffmpeg succeeded, and its error output if not.
@@ -713,20 +751,29 @@ class MediaIngestService:
                 raise IngestRetryLater("ffmpeg is not installed") from e
 
             paused = False
+            too_hot = False
             try:
                 while process.poll() is None:
                     if not self._is_running:
                         return False, "stopped"
 
                     temperature = self._read_temperature()
-                    if not paused and temperature is not None and temperature >= pause_temperature:
+                    if not too_hot and temperature is not None and temperature >= pause_temperature:
+                        too_hot = True
+                    elif too_hot and (temperature is None or temperature <= resume_temperature):
+                        too_hot = False
+                    video_playing = self._video_active.is_set()
+
+                    if not paused and (too_hot or video_playing):
                         process.send_signal(signal.SIGSTOP)
                         paused = True
-                        self._set_job(filename, INGEST_STATE_PAUSED, f"CPU at {temperature:.0f}C")
-                        logger.info(
-                            f"MediaIngestService: Paused {filename}, CPU at {temperature:.1f}C"
-                        )
-                    elif paused and (temperature is None or temperature <= resume_temperature):
+                        if too_hot and temperature is not None:
+                            reason = f"CPU at {temperature:.0f}C"
+                        else:
+                            reason = PAUSE_REASON_VIDEO
+                        self._set_job(filename, INGEST_STATE_PAUSED, reason)
+                        logger.info(f"MediaIngestService: Paused {filename}, {reason}")
+                    elif paused and not too_hot and not video_playing:
                         process.send_signal(signal.SIGCONT)
                         paused = False
                         self._set_job(filename, INGEST_STATE_PROCESSING)
@@ -757,6 +804,17 @@ class MediaIngestService:
             logger.warning("MediaIngestService: ffmpeg did not stop, killing it")
             process.kill()
             process.wait()
+
+    def _wait_for_video_to_stop(self, filename: str) -> None:
+        """Block before starting a transcode while a video is playing."""
+        if not self._video_active.is_set():
+            return
+
+        self._set_job(filename, INGEST_STATE_PAUSED, PAUSE_REASON_VIDEO)
+        logger.info(f"MediaIngestService: Video playing, waiting before {filename}")
+        while self._is_running and self._video_active.is_set():
+            time.sleep(1.0)
+        self._set_job(filename, INGEST_STATE_PROCESSING)
 
     def _wait_for_cool_cpu(self, filename: str) -> None:
         """Block before starting a job while the CPU is above the pause threshold."""

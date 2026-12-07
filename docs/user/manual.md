@@ -735,6 +735,12 @@ minutes per minute of video. Before each job the worker waits until the CPU is b
 ffmpeg is paused at that temperature and resumed once the CPU cools to
 `model.ingest_resume_temperature` (default `65.0`).
 
+Transcoding also waits while a video is on screen and playing, because ffmpeg
+and video playback compete for the same CPU cores and memory bandwidth and the
+video stutters. The job continues once the frame moves on to a photo or playback
+is paused. With the Show filter set to videos only, uploads that need
+transcoding therefore only make progress while playback is paused.
+
 ### Display Schedule
 
 Picframe can turn the display off at night and back on in the morning. Set

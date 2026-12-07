@@ -11,6 +11,8 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from picframe.core.events.dto import CurrentMediaChangedEvent, State, StateEvent
+from picframe.core.models.media import DisplayItem, MediaItem, MediaType
 from picframe.core.renderers.gst_playback_policy import PlaybackPolicy, VideoStreamFacts
 from picframe.core.services.media_ingest import (
     INGEST_ACTION_MOVE,
@@ -21,6 +23,7 @@ from picframe.core.services.media_ingest import (
     INGEST_STATE_PAUSED,
     INGEST_STATE_QUEUED,
     MAX_ATTEMPTS,
+    PAUSE_REASON_VIDEO,
     STALE_PARTIAL_SECONDS,
     IngestRetryLater,
     MediaIngestPlanner,
@@ -976,3 +979,136 @@ def test_is_upload_auth_required_reads_config(mock_config_repo: MagicMock) -> No
 
     assert service.is_upload_auth_required() is True
     mock_config_repo.get_app_config_bool.assert_called_with("model.ingest_upload_auth", False)
+
+
+def media_changed(media_type: MediaType) -> CurrentMediaChangedEvent:
+    item = MediaItem(
+        id=1,
+        filepath="/pics/item",
+        filename="item",
+        directory_id=1,
+        file_size=1,
+        last_modified=1,
+        media_type=media_type,
+    )
+    return CurrentMediaChangedEvent(media_item=DisplayItem.single(item))
+
+
+def test_video_hold_follows_current_media_and_pause_state(mock_config_repo: MagicMock) -> None:
+    service = make_service(mock_config_repo)
+    assert not service._video_active.is_set()
+
+    service.on_current_media_changed(media_changed(MediaType.VIDEO))
+    assert service._video_active.is_set()
+
+    service.on_state_changed(StateEvent(state=State.PAUSED))
+    assert not service._video_active.is_set()
+
+    # Non-playback states such as stats updates leave the hold alone.
+    service.on_state_changed(StateEvent(state=State.STATS_UPDATED))
+    assert not service._video_active.is_set()
+
+    service.on_state_changed(StateEvent(state=State.PLAYING))
+    assert service._video_active.is_set()
+
+    service.on_current_media_changed(media_changed(MediaType.IMAGE))
+    assert not service._video_active.is_set()
+
+
+def test_video_hold_ignores_media_without_a_type(mock_config_repo: MagicMock) -> None:
+    service = make_service(mock_config_repo)
+
+    service.on_current_media_changed(CurrentMediaChangedEvent(media_item=None))
+
+    assert not service._video_active.is_set()
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_pauses_while_video_plays_and_resumes_after(
+    mock_popen: MagicMock, mock_sleep: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    process = MagicMock()
+    process.poll.side_effect = [None, None, None, 0, 0]
+    process.returncode = 0
+    mock_popen.side_effect = ffmpeg_popen(process)
+    service = make_service(mock_config_repo, thermal_sensor=SequenceThermalSensor([50.0]))
+    service.on_current_media_changed(media_changed(MediaType.VIDEO))
+    states: list[str | None] = []
+
+    def tick(_seconds: float) -> None:
+        job = service.get_jobs()[0] if service.get_jobs() else None
+        states.append(job.message if job else None)
+        if len(states) == 2:
+            service.on_current_media_changed(media_changed(MediaType.IMAGE))
+
+    mock_sleep.side_effect = tick
+
+    assert service._run_ffmpeg(["ffmpeg"], "clip.mp4") == (True, "")
+    assert [call.args[0] for call in process.send_signal.call_args_list] == [
+        signal.SIGSTOP,
+        signal.SIGCONT,
+    ]
+    assert states[0] == PAUSE_REASON_VIDEO
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+@patch("picframe.core.services.media_ingest.subprocess.Popen")
+def test_run_ffmpeg_stays_paused_while_hot_after_video_ends(
+    mock_popen: MagicMock, mock_sleep: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    process = MagicMock()
+    process.poll.side_effect = [None, None, None, None, 0, 0]
+    process.returncode = 0
+    mock_popen.side_effect = ffmpeg_popen(process)
+    # Hot while the video plays, still above resume after it ends, then cool.
+    sensor = SequenceThermalSensor([78.0, 70.0, 70.0, 60.0])
+    service = make_service(mock_config_repo, thermal_sensor=sensor)
+    service.on_current_media_changed(media_changed(MediaType.VIDEO))
+    ticks = 0
+
+    def tick(_seconds: float) -> None:
+        nonlocal ticks
+        ticks += 1
+        if ticks == 1:
+            service.on_current_media_changed(media_changed(MediaType.IMAGE))
+
+    mock_sleep.side_effect = tick
+
+    assert service._run_ffmpeg(["ffmpeg"], "clip.mp4") == (True, "")
+    assert [call.args[0] for call in process.send_signal.call_args_list] == [
+        signal.SIGSTOP,
+        signal.SIGCONT,
+    ]
+    # Resumed only on the fourth reading, once the CPU had cooled to 60C.
+    assert ticks == 4
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_wait_for_video_to_stop_blocks_until_video_ends(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    service = make_service(mock_config_repo)
+    service.on_current_media_changed(media_changed(MediaType.VIDEO))
+
+    def tick(_seconds: float) -> None:
+        if mock_sleep.call_count == 3:
+            service.on_state_changed(StateEvent(state=State.PAUSED))
+
+    mock_sleep.side_effect = tick
+
+    service._wait_for_video_to_stop("clip.mp4")
+
+    assert mock_sleep.call_count == 3
+    assert service.get_jobs()[0].state != INGEST_STATE_PAUSED
+
+
+@patch("picframe.core.services.media_ingest.time.sleep")
+def test_wait_for_video_to_stop_returns_at_once_without_video(
+    mock_sleep: MagicMock, mock_config_repo: MagicMock
+) -> None:
+    service = make_service(mock_config_repo)
+
+    service._wait_for_video_to_stop("clip.mp4")
+
+    mock_sleep.assert_not_called()

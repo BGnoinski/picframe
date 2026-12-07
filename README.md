@@ -47,6 +47,7 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - drop files into an incoming directory and they are moved into the library
   - videos the board cannot hardware decode are transcoded in the background
   - HDR phone video is tone mapped to SDR; transcoding backs off when the CPU is hot
+    and while a video is playing
 - Filter by
   - IPTC tags
   - location

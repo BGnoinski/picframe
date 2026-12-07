@@ -18,6 +18,7 @@ from picframe.api.app import create_app
 from picframe.api.server import WebServer
 from picframe.core.engine.playback import PlaybackEngine
 from picframe.core.events.bus import PriorityQueueEventBus
+from picframe.core.events.dto import CurrentMediaChangedEvent, StateEvent
 from picframe.core.models.display import AUTO_OUTPUT
 from picframe.core.renderers.pi3d_renderer import Pi3dRenderer
 from picframe.core.repositories.sqlite_config import SQLiteConfigRepository
@@ -201,6 +202,8 @@ def run_picframe(
         config_repository=_config_repo,
         thermal_sensor=hal_adapters.thermal_sensor,
     )
+    event_bus.subscribe(CurrentMediaChangedEvent, media_ingest_service.on_current_media_changed)
+    event_bus.subscribe(StateEvent, media_ingest_service.on_state_changed)
 
     # 5. Initialize Renderer
     from picframe.core.services.renderer_config import build_renderer_config
