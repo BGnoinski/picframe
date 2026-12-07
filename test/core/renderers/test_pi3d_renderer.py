@@ -1566,7 +1566,9 @@ def test_renderer_caption_who_is_the_sender_from_the_file_name(
     config: RendererConfig, text_format: str, filename: str, expected: str
 ) -> None:
     """The ``who`` token shows the sender part of an uploaded file's name."""
-    renderer = Pi3dRenderer(replace(config, show_text_enabled=True, text_overlay_format=text_format))
+    renderer = Pi3dRenderer(
+        replace(config, show_text_enabled=True, text_overlay_format=text_format)
+    )
     media_item = MediaItem(
         filepath=f"/home/picframe/Pictures/uploads/{filename}",
         filename=filename,

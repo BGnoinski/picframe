@@ -269,8 +269,7 @@ def test_v2_migration_rewrites_raw_legacy_strftime_value(tmp_path: Path) -> None
     repo = SQLiteConfigRepository(str(db_path))
     try:
         assert (
-            repo.get_app_config("viewer.text_overlay_format")
-            == "title caption who date location"
+            repo.get_app_config("viewer.text_overlay_format") == "title caption who date location"
         )
     finally:
         repo.close()
