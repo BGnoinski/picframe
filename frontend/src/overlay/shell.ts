@@ -571,9 +571,7 @@ export class OverlayShell {
   private syncInteractivePanels(): void {
     let open = false
     for (const id of INTERACTIVE_PLUGIN_IDS) {
-      const panel = this.content.querySelector<HTMLElement>(
-        `#${CSS.escape(PANEL_ID_PREFIX + id)}`
-      )
+      const panel = this.content.querySelector<HTMLElement>(`#${CSS.escape(PANEL_ID_PREFIX + id)}`)
       if (panel === null) continue
       panel.classList.add('pf-plugin-panel--interactive')
       open = true

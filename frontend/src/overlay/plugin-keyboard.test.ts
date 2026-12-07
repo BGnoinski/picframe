@@ -24,10 +24,7 @@ interface PicframeKeyboardApi {
 
 // Vitest runs from the frontend directory (happy-dom gives modules an http URL,
 // so the path cannot be derived from import.meta.url).
-const KEYBOARD_PATH = resolve(
-  process.cwd(),
-  '../src/picframe/overlay_plugins/_shared/keyboard.js'
-)
+const KEYBOARD_PATH = resolve(process.cwd(), '../src/picframe/overlay_plugins/_shared/keyboard.js')
 
 let api: PicframeKeyboardApi
 let container: HTMLElement

@@ -32,7 +32,7 @@
     ".pf-kb__row button { flex: 1; min-width: 0; padding: 0; min-height: 76px; font-size: 32px; }",
     ".pf-kb__row button.pf-kb__wide { flex: 1.6; font-size: 24px; }",
     ".pf-kb__row button.pf-kb__space { flex: 4; font-size: 24px; }",
-    ".pf-kb__row button.pf-kb__on { background: var(--key-active, rgba(56,189,248,0.45)); }"
+    ".pf-kb__row button.pf-kb__on { background: var(--key-active, rgba(56,189,248,0.45)); }",
   ].join("\n");
 
   function injectStyle(doc) {
@@ -46,7 +46,8 @@
   function create(container, options) {
     var opts = options || {};
     var maxLength = opts.maxLength > 0 ? opts.maxLength : 63;
-    var onChange = typeof opts.onChange === "function" ? opts.onChange : function () {};
+    var onChange =
+      typeof opts.onChange === "function" ? opts.onChange : function () {};
     var doc = container.ownerDocument;
     var value = "";
     var shift = false;
@@ -80,31 +81,65 @@
         row.className = "pf-kb__row";
         var last = index === rows.length - 1;
         if (last) {
-          row.appendChild(key(symbols ? "abc" : "Shift", function () {
-            if (symbols) { symbols = false; } else { shift = !shift; }
-            render();
-          }, "pf-kb__wide" + (shift && !symbols ? " pf-kb__on" : "")));
+          row.appendChild(
+            key(
+              symbols ? "abc" : "Shift",
+              function () {
+                if (symbols) {
+                  symbols = false;
+                } else {
+                  shift = !shift;
+                }
+                render();
+              },
+              "pf-kb__wide" + (shift && !symbols ? " pf-kb__on" : ""),
+            ),
+          );
         }
         chars.split("").forEach(function (ch) {
           var out = shift && !symbols ? ch.toUpperCase() : ch;
-          row.appendChild(key(out, function () { type(out); }));
+          row.appendChild(
+            key(out, function () {
+              type(out);
+            }),
+          );
         });
         if (last) {
-          row.appendChild(key("Del", function () {
-            value = value.slice(0, -1);
-            onChange(value);
-          }, "pf-kb__wide"));
+          row.appendChild(
+            key(
+              "Del",
+              function () {
+                value = value.slice(0, -1);
+                onChange(value);
+              },
+              "pf-kb__wide",
+            ),
+          );
         }
         container.appendChild(row);
       });
       var bottom = doc.createElement("div");
       bottom.className = "pf-kb__row";
-      bottom.appendChild(key(symbols ? "abc" : "#+=", function () {
-        symbols = !symbols;
-        shift = false;
-        render();
-      }, "pf-kb__wide"));
-      bottom.appendChild(key("Space", function () { type(" "); }, "pf-kb__space"));
+      bottom.appendChild(
+        key(
+          symbols ? "abc" : "#+=",
+          function () {
+            symbols = !symbols;
+            shift = false;
+            render();
+          },
+          "pf-kb__wide",
+        ),
+      );
+      bottom.appendChild(
+        key(
+          "Space",
+          function () {
+            type(" ");
+          },
+          "pf-kb__space",
+        ),
+      );
       container.appendChild(bottom);
     }
 
@@ -113,7 +148,9 @@
     render();
 
     return {
-      value: function () { return value; },
+      value: function () {
+        return value;
+      },
       setValue: function (next) {
         value = String(next || "").slice(0, maxLength);
         shift = false;
@@ -126,7 +163,7 @@
         symbols = false;
         render();
         onChange(value);
-      }
+      },
     };
   }
 
