@@ -608,15 +608,22 @@ class MediaIngestService:
         A file is considered complete once its size is unchanged between two
         consecutive scans. Hidden files and in-progress ``.part`` files are ignored.
 
+        Photos come before videos, each oldest first. A video can need a
+        transcode that takes many minutes and is held while the CPU is hot or a
+        video is playing; a photo is filed in a moment, so it should never wait
+        behind one.
+
         Returns:
-            list[str]: Absolute paths of stable files, oldest first.
+            list[str]: Absolute paths of stable files, photos first, then the
+                rest, each group oldest first.
         """
         incoming_dir = self._incoming_dir()
         os.makedirs(incoming_dir, exist_ok=True)
 
+        image_extensions = self._extensions("model.image_extensions", DEFAULT_IMAGE_EXTENSIONS)
         now = time.monotonic()
         sizes: dict[str, int] = {}
-        candidates: list[tuple[float, str]] = []
+        candidates: list[tuple[bool, float, str]] = []
         for entry in os.scandir(incoming_dir):
             if not entry.is_file() or entry.name.startswith("."):
                 continue
@@ -629,7 +636,8 @@ class MediaIngestService:
             stat = entry.stat()
             sizes[entry.path] = stat.st_size
             if self._last_sizes.get(entry.path) == stat.st_size:
-                candidates.append((stat.st_mtime, entry.path))
+                is_photo = os.path.splitext(entry.name)[1].lower() in image_extensions
+                candidates.append((not is_photo, stat.st_mtime, entry.path))
             else:
                 with self._lock:
                     job = self._jobs.get(entry.name)
@@ -643,7 +651,7 @@ class MediaIngestService:
             for path in [path for path in state if path not in sizes]:
                 del state[path]
         self._abandoned &= set(sizes)
-        return [path for _, path in sorted(candidates)]
+        return [path for _, _, path in sorted(candidates)]
 
     def _process_file(self, path: str) -> None:
         """Move, transcode, or reject a single incoming file."""

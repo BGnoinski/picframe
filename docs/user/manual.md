@@ -741,6 +741,10 @@ video stutters. The job continues once the frame moves on to a photo or playback
 is paused. With the Show filter set to videos only, uploads that need
 transcoding therefore only make progress while playback is paused.
 
+Photos are filed before videos, whatever order they were uploaded in, so a
+large batch of photos appears on the frame within moments even while videos
+from the same upload are still waiting for their transcode.
+
 ### Display Schedule
 
 Picframe can turn the display off at night and back on in the morning. Set

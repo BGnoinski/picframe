@@ -725,7 +725,8 @@ def test_waiting_video_does_not_hold_up_other_files(
     photo.write_bytes(b"jpg")
     service._scan_incoming()
 
-    service._process_next(service._scan_incoming()[0])
+    assert service._scan_incoming()[-1] == str(video)
+    service._process_next(str(video))
     service._process_next(str(video))
     service._scan_incoming()
     ready = service._scan_incoming()
@@ -1112,3 +1113,27 @@ def test_wait_for_video_to_stop_returns_at_once_without_video(
     service._wait_for_video_to_stop("clip.mp4")
 
     mock_sleep.assert_not_called()
+
+
+def test_scan_incoming_lists_photos_before_videos(
+    mock_config_repo: MagicMock, ingest_dirs: dict[str, Path]
+) -> None:
+    """A photo uploaded after a video is still filed first, so photos never
+    wait behind a long transcode."""
+    service = make_service(mock_config_repo)
+    incoming = ingest_dirs["incoming"]
+    files = ["old_clip.mov", "older_photo.jpg", "new_clip.mp4", "new_photo.HEIC"]
+    for age, name in zip([400, 300, 200, 100], files, strict=True):
+        path = incoming / name
+        path.write_bytes(b"data")
+        stamp = time.time() - age
+        os.utime(path, (stamp, stamp))
+
+    service._scan_incoming()
+
+    assert service._scan_incoming() == [
+        str(incoming / "older_photo.jpg"),
+        str(incoming / "new_photo.HEIC"),
+        str(incoming / "old_clip.mov"),
+        str(incoming / "new_clip.mp4"),
+    ]
