@@ -76,6 +76,9 @@ def make_install(root: Path, marker: str = "old") -> InstallLayout:
     (package / "code.py").write_text(marker)
     (package / "self_update.py").write_text(marker)
     (package / "html" / "index.html").write_text(f"<p>{marker}</p>")
+    (package / "overlay_plugins" / "clock").mkdir(parents=True)
+    (package / "overlay_plugins" / "clock" / "index.html").write_text(marker)
+    (package / "overlay_plugins" / "__pycache__").mkdir()
     dist = site / "picframe-1.0.dist-info"
     dist.mkdir()
     (dist / "METADATA").write_text(marker)
@@ -227,6 +230,11 @@ class JobHarness:
         self.html_dir = tmp_path / "served-html"
         self.html_dir.mkdir()
         (self.html_dir / "index.html").write_text("<p>served-old</p>")
+        self.plugin_dir = tmp_path / "overlay-plugins"
+        (self.plugin_dir / "clock").mkdir(parents=True)
+        (self.plugin_dir / "clock" / "index.html").write_text("served-old")
+        (self.plugin_dir / "mine").mkdir()
+        (self.plugin_dir / "mine" / "index.html").write_text("user plugin")
         self.state_dir = tmp_path / "update"
         self.runner = FakeRunner()
         self.health_commit = NEW[:9]
@@ -237,6 +245,10 @@ class JobHarness:
     def install_new_files(self) -> None:
         (self.layout.package_dir / "code.py").write_text("new")
         (self.layout.package_dir / "html" / "index.html").write_text("<p>new</p>")
+        plugins = self.layout.package_dir / "overlay_plugins"
+        (plugins / "clock" / "index.html").write_text("new")
+        (plugins / "address").mkdir(exist_ok=True)
+        (plugins / "address" / "index.html").write_text("new")
 
     def health(self, url: str) -> dict[str, Any] | None:
         self.health_calls += 1
@@ -262,6 +274,7 @@ class JobHarness:
             clock=lambda: self.now[0],
             version_reader=lambda: ("1.0", "02b21b835"),
             health_wait_seconds=30,
+            plugin_dir=self.plugin_dir,
         )
 
     def status(self) -> dict[str, Any]:
@@ -448,3 +461,36 @@ def test_set_source_refuses_while_an_update_runs(tmp_path: Path) -> None:
 
     assert not runner.commands_containing("ls-remote")
     assert (svc.repo_url, svc.branch) == (REPO, BRANCH)
+
+
+def test_job_refreshes_built_in_plugins_and_keeps_user_plugins(tmp_path: Path) -> None:
+    harness = JobHarness(tmp_path)
+
+    assert harness.job().run() == STATE_DONE
+
+    assert (harness.plugin_dir / "clock" / "index.html").read_text() == "new"
+    assert (harness.plugin_dir / "address" / "index.html").read_text() == "new"
+    assert (harness.plugin_dir / "mine" / "index.html").read_text() == "user plugin"
+    assert not (harness.plugin_dir / "__pycache__").exists()
+
+
+def test_job_rollback_restores_the_served_plugins(tmp_path: Path) -> None:
+    harness = JobHarness(tmp_path)
+    harness.health_commit = "02b21b835"
+
+    assert harness.job().run() == STATE_ROLLED_BACK
+
+    assert (harness.plugin_dir / "clock" / "index.html").read_text() == "served-old"
+    assert not (harness.plugin_dir / "address").exists()
+    assert (harness.plugin_dir / "mine" / "index.html").read_text() == "user plugin"
+
+
+def test_job_plugin_dir_defaults_next_to_the_web_ui(tmp_path: Path) -> None:
+    job = UpdateJob(
+        repo_url=REPO,
+        branch=BRANCH,
+        state_dir=tmp_path / "u",
+        html_dir=tmp_path / ".picframe" / "html",
+        port=9000,
+    )
+    assert job._plugin_dir == tmp_path / ".picframe" / "overlay-plugins"

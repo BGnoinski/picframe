@@ -63,6 +63,8 @@ PACKAGE_NAME = "picframe"
 STATUS_FILE = "status.json"
 LOG_FILE = "update.log"
 BACKUP_DIR = "backup"
+# The served copy of the built-in overlay plugins, next to the web UI.
+PLUGIN_DIR_NAME = "overlay-plugins"
 
 LS_REMOTE_TIMEOUT = 30
 PIP_TIMEOUT = 1800
@@ -113,9 +115,7 @@ class InvalidUpdateSource(UpdateError):
     """The repository address or branch name is not acceptable."""
 
 
-_BRANCH_CHARS = frozenset(
-    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-"
-)
+_BRANCH_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-")
 
 
 def validate_source(repo_url: str, branch: str) -> tuple[str, str]:
@@ -469,11 +469,16 @@ class UpdateJob:
         clock: Callable[[], float] = time.monotonic,
         version_reader: Callable[[], tuple[str, str]] = installed_version,
         health_wait_seconds: float = HEALTH_WAIT_SECONDS,
+        plugin_dir: Path | None = None,
     ) -> None:
         self._repo_url = repo_url
         self._branch = branch
         self._state_dir = state_dir
         self._html_dir = html_dir
+        # Built-in overlay plugins are served from a copy next to the web UI
+        # (``picframe init`` makes it); refresh it with the package or a new or
+        # changed plugin never reaches a frame updated from Settings.
+        self._plugin_dir = plugin_dir or html_dir.parent / PLUGIN_DIR_NAME
         self._health_url = f"http://127.0.0.1:{int(port)}/health"
         self._service = service
         self._layout = layout
@@ -513,6 +518,7 @@ class UpdateJob:
             self._install(target)
             self._require_updater(self._layout)
             self._replace_html(self._layout)
+            self._replace_plugins(self._layout)
             self._set(STATE_RESTARTING, "Restarting picframe")
             self._restart()
             self._set(STATE_VERIFYING, "Waiting for picframe to come back")
@@ -534,6 +540,8 @@ class UpdateJob:
             shutil.copytree(dist_info, target / dist_info.name, symlinks=True)
         if self._html_dir.is_dir():
             shutil.copytree(self._html_dir, self._backup / "html", symlinks=True)
+        if self._plugin_dir.is_dir():
+            shutil.copytree(self._plugin_dir, self._backup / PLUGIN_DIR_NAME, symlinks=True)
         logger.info("Backed up the installed version to %s", self._backup)
 
     def _install(self, target: str) -> None:
@@ -572,6 +580,26 @@ class UpdateJob:
         if self._html_dir.exists():
             shutil.rmtree(self._html_dir)
         os.replace(temp, self._html_dir)
+
+    def _replace_plugins(self, layout: InstallLayout) -> None:
+        """Copy the new version's built-in plugins over the served ones.
+
+        Like ``picframe init``: each built-in plugin folder is replaced, and
+        plugins the package does not ship (the user's own) are left alone.
+        """
+        source = layout.package_dir / "overlay_plugins"
+        if not source.is_dir():
+            logger.warning("The new version ships no overlay plugins at %s", source)
+            return
+        self._plugin_dir.mkdir(parents=True, exist_ok=True)
+        for item in sorted(source.iterdir()):
+            if not item.is_dir() or item.name.startswith("__"):
+                continue
+            dest = self._plugin_dir / item.name
+            if dest.exists():
+                shutil.rmtree(dest)
+            shutil.copytree(item, dest)
+        logger.info("Refreshed the built-in overlay plugins in %s", self._plugin_dir)
 
     def _restart(self) -> None:
         # sudoers rules name absolute paths, so do not rely on sudo's PATH.
@@ -617,6 +645,11 @@ class UpdateJob:
                 if self._html_dir.exists():
                     shutil.rmtree(self._html_dir)
                 shutil.copytree(saved_html, self._html_dir, symlinks=True)
+            saved_plugins = self._backup / PLUGIN_DIR_NAME
+            if saved_plugins.is_dir():
+                if self._plugin_dir.exists():
+                    shutil.rmtree(self._plugin_dir)
+                shutil.copytree(saved_plugins, self._plugin_dir, symlinks=True)
             self._restart()
             self._wait_for_commit(None)
         except (UpdateError, OSError) as exc:
