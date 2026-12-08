@@ -76,6 +76,16 @@ class IDisplayPower(Protocol):
         """
         ...
 
+    def get_brightness(self) -> float | None:
+        """
+        Read the display brightness.
+
+        Returns:
+            float | None: Level between 0.0 and 1.0 (while asleep, the level
+            it wakes to), or None when the display cannot report it.
+        """
+        ...
+
     def is_on(self) -> bool:
         """
         Check if the display is currently on.

@@ -680,22 +680,25 @@ if [ -n "$SHUTDOWN_PATH" ]; then
 fi
 
 # Allow the Picframe user to scan for and join Wi-Fi networks through
-# NetworkManager. A boot service has no active login session, so polkit would
-# otherwise ask for a password and the Wi-Fi settings could never connect.
+# NetworkManager, and to change the time zone from Settings. A boot service has
+# no active login session, so polkit would otherwise ask for a password and
+# neither setting could ever be applied.
 POLKIT_RULES_DIR="/etc/polkit-1/rules.d"
 if [ -d "$POLKIT_RULES_DIR" ]; then
-    echo "  -> Allowing $ACTUAL_USER to manage Wi-Fi connections via polkit"
+    echo "  -> Allowing $ACTUAL_USER to manage Wi-Fi and the time zone via polkit"
     POLKIT_TMP=$(mktemp)
     cat > "$POLKIT_TMP" <<EOF
 // Managed by Picframe installer.
-// Lets the Picframe user scan for and join Wi-Fi networks from the frame.
+// Lets the Picframe user scan for and join Wi-Fi networks from the frame,
+// and change the time zone from Settings.
 polkit.addRule(function(action, subject) {
     var allowed = [
         "org.freedesktop.NetworkManager.network-control",
         "org.freedesktop.NetworkManager.settings.modify.system",
         "org.freedesktop.NetworkManager.settings.modify.own",
         "org.freedesktop.NetworkManager.wifi.scan",
-        "org.freedesktop.NetworkManager.enable-disable-wifi"
+        "org.freedesktop.NetworkManager.enable-disable-wifi",
+        "org.freedesktop.timedate1.set-timezone"
     ];
     if (subject.user == "$ACTUAL_USER" && allowed.indexOf(action.id) >= 0) {
         return polkit.Result.YES;
@@ -705,7 +708,7 @@ EOF
     install -o root -g root -m 0644 "$POLKIT_TMP" "$POLKIT_RULES_DIR/50-picframe-network.rules"
     rm -f "$POLKIT_TMP"
 else
-    echo "  -> polkit rules directory not found; skipping the Wi-Fi permission rule"
+    echo "  -> polkit rules directory not found; skipping the Wi-Fi and time zone permission rule"
 fi
 
 # 6. Install picframe via pip in a virtual environment

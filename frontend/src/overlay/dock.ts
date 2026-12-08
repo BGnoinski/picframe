@@ -38,6 +38,9 @@ export interface DockCallbacks {
    * user confirms a danger-menu item (display off / restart / reboot / shutdown /
    * exit picframe). */
   onAction: (action: InputAction) => void
+  /** The brightness slider: a level (0-1) to set, or null to ask for the
+   * current one (answered through `Dock.applyBrightness`). */
+  onBrightness: (value: number | null) => void
 }
 
 const DOCK_ID = 'pf-dock'
@@ -95,6 +98,25 @@ const SVG_LOGOUT = svgIcon(
   '<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/>' +
     '<line x1="21" y1="12" x2="9" y2="12"/>'
 )
+
+const SVG_SUN = svgIcon(
+  '<circle cx="12" cy="12" r="4"/><line x1="12" y1="2" x2="12" y2="4"/>' +
+    '<line x1="12" y1="20" x2="12" y2="22"/><line x1="4.93" y1="4.93" x2="6.34" y2="6.34"/>' +
+    '<line x1="17.66" y1="17.66" x2="19.07" y2="19.07"/><line x1="2" y1="12" x2="4" y2="12"/>' +
+    '<line x1="20" y1="12" x2="22" y2="12"/><line x1="4.93" y1="19.07" x2="6.34" y2="17.66"/>' +
+    '<line x1="17.66" y1="6.34" x2="19.07" y2="4.93"/>'
+)
+const SVG_TRASH = svgIcon(
+  '<polyline points="3 6 5 6 21 6"/>' +
+    '<path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>' +
+    '<path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>'
+)
+
+/** Lowest level the dock's slider allows: 0 would turn the backlight off and
+ * leave a dark screen with no visible way back. */
+export const MIN_BRIGHTNESS_PERCENT = 5
+/** At most one brightness change per this many ms while the slider is dragged. */
+const BRIGHTNESS_SEND_INTERVAL_MS = 150
 
 /** Orientation button icons: the screen shape the button switches to. */
 const SVG_LANDSCAPE = svgIcon(
@@ -178,6 +200,17 @@ export interface DangerEntry {
   severe: boolean
   confirmTitle: string
   confirmMessage: string
+}
+
+/** The dock's remove button: what is on screen goes to the recycle bin. */
+export const TRASH_ENTRY: DangerEntry = {
+  action: 'trash_current',
+  label: 'Remove from frame',
+  icon: SVG_TRASH,
+  severe: true,
+  confirmTitle: 'Remove this from the frame?',
+  confirmMessage:
+    'It moves to the recycle bin on the Media page, where it can be restored for 30 days.'
 }
 
 const DANGER_ENTRIES: DangerEntry[] = [
@@ -271,6 +304,13 @@ export class Dock {
   /** Which kinds of media the slideshow shows, for the media button; null
    * (the worker sent no `media_types`) hides the button. */
   private mediaTypes: MediaTypesChoice | null = null
+  /** Last brightness (0-1) the worker reported, or null when unknown. */
+  private brightness: number | null = null
+  /** The slider was moved since the popover opened, so a late answer to the
+   * "what is the brightness" question must not pull it back. */
+  private brightnessTouched = false
+  private brightnessSentAt = 0
+  private brightnessTimer: number | undefined
   /** Dock placement (#758): position/margin/idle_hide_seconds. Applied inline
    * to `#pf-dock` in `render()` (the `pf-anchor-*` classes hardcode 12px, so
    * the dock uses inline styles to keep `margin` configurable). */
@@ -656,11 +696,13 @@ export class Dock {
     if (this.mediaTypes !== null) {
       children.push(this.buildMediaTypesButton(this.mediaTypes))
     }
+    children.push(this.buildConfirmButton(TRASH_ENTRY))
     if (enabled.length > 0) {
       children.push(this.buildDivider())
       children.push(...enabled.map(p => this.buildIcon(p)))
     }
     children.push(this.buildDivider())
+    children.push(this.buildBrightnessButton())
     // The orientation button sits with the system controls; it is shown only
     // when the worker found an output it can rotate.
     if (this.displayRotation?.available) {
@@ -891,6 +933,178 @@ export class Dock {
     return btn
   }
 
+  /** Build a button that opens the confirm dialog for `entry`. */
+  private buildConfirmButton(entry: DangerEntry): HTMLElement {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'pf-dock-icon'
+    btn.setAttribute('data-dock-role', String(entry.action))
+    btn.setAttribute('aria-label', entry.label)
+    btn.setAttribute('data-tooltip', entry.label)
+    btn.innerHTML = entry.icon
+    btn.addEventListener('click', e => {
+      e.stopPropagation()
+      this.openConfirm(entry)
+    })
+    return btn
+  }
+
+  /** Build the brightness button: a tap opens a slider under it. */
+  private buildBrightnessButton(): HTMLElement {
+    const btn = document.createElement('button')
+    btn.type = 'button'
+    btn.className = 'pf-dock-icon'
+    btn.setAttribute('data-dock-role', 'brightness')
+    btn.setAttribute('aria-label', 'Brightness')
+    btn.setAttribute('data-tooltip', 'Brightness')
+    btn.setAttribute('aria-haspopup', 'dialog')
+    btn.setAttribute('aria-expanded', 'false')
+    btn.innerHTML = SVG_SUN
+    btn.addEventListener('click', e => {
+      e.stopPropagation()
+      if (this.menuOpen && this.menuTrigger === btn) {
+        this.closeMenu()
+        return
+      }
+      this.openBrightness(btn)
+    })
+    return btn
+  }
+
+  /** The worker's answer to "what is the brightness": move the slider to it
+   * unless the user has already started moving it. */
+  applyBrightness(value: number | null): void {
+    this.brightness = typeof value === 'number' && Number.isFinite(value) ? value : null
+    if (this.brightnessTouched || this.brightness === null) return
+    const slider = this.dockRoot.querySelector<HTMLInputElement>('.pf-brightness__slider')
+    if (slider) this.showBrightness(slider, brightnessPercent(this.brightness))
+  }
+
+  private showBrightness(slider: HTMLInputElement, percent: number): void {
+    slider.value = String(percent)
+    const label = this.dockRoot.querySelector<HTMLElement>('.pf-brightness__value')
+    if (label) label.textContent = `${percent}%`
+  }
+
+  /** Send the slider's level now, or once the send interval has passed, so a
+   * drag never queues more brightness changes than the display can apply. */
+  private sendBrightnessThrottled(percent: number, final: boolean): void {
+    window.clearTimeout(this.brightnessTimer)
+    const send = () => {
+      this.brightnessSentAt = Date.now()
+      this.brightness = percent / 100
+      this.callbacks.onBrightness(percent / 100)
+    }
+    const wait = BRIGHTNESS_SEND_INTERVAL_MS - (Date.now() - this.brightnessSentAt)
+    if (final || wait <= 0) {
+      send()
+    } else {
+      this.brightnessTimer = window.setTimeout(send, wait)
+    }
+  }
+
+  /** Open the brightness slider anchored to its dock button. It shares the
+   * dropdown slot with the dock menus, so opening one closes the other. */
+  private openBrightness(trigger: HTMLElement): void {
+    this.closeMenu(false)
+    this.menuOpen = true
+    this.menuTrigger = trigger
+    this.brightnessTouched = false
+    trigger.setAttribute('aria-expanded', 'true')
+    const popover = document.createElement('div')
+    popover.id = DANGER_DROPDOWN_ID
+    popover.className = 'pf-brightness'
+    popover.setAttribute('role', 'dialog')
+    popover.setAttribute('aria-label', 'Brightness')
+    const header = document.createElement('div')
+    header.className = 'pf-brightness__header'
+    const title = document.createElement('span')
+    title.textContent = 'Brightness'
+    const value = document.createElement('span')
+    value.className = 'pf-brightness__value'
+    value.textContent = this.brightness === null ? '' : `${brightnessPercent(this.brightness)}%`
+    header.append(title, value)
+    const slider = document.createElement('input')
+    slider.type = 'range'
+    slider.className = 'pf-brightness__slider'
+    slider.min = String(MIN_BRIGHTNESS_PERCENT)
+    slider.max = '100'
+    slider.step = '1'
+    slider.value = String(this.brightness === null ? 100 : brightnessPercent(this.brightness))
+    slider.setAttribute('aria-label', 'Brightness')
+    slider.addEventListener('input', () => {
+      this.brightnessTouched = true
+      const percent = Number(slider.value)
+      value.textContent = `${percent}%`
+      this.sendBrightnessThrottled(percent, false)
+    })
+    slider.addEventListener('change', () => {
+      this.brightnessTouched = true
+      this.sendBrightnessThrottled(Number(slider.value), true)
+    })
+    popover.append(header, slider)
+    this.dockRoot.appendChild(popover)
+    this.placeDropdown(popover, trigger)
+    this.boundDangerOutside = (ev: PointerEvent) => {
+      const target = ev.target as Node | null
+      if (target && !popover.contains(target) && !trigger.contains(target)) {
+        this.closeMenu()
+      }
+    }
+    window.setTimeout(() => {
+      if (this.boundDangerOutside) {
+        this.dockRoot.addEventListener('pointerdown', this.boundDangerOutside)
+      }
+    }, 0)
+    // Arrow keys move the slider, so they must not also reach the keyboard
+    // shortcuts (left/right skip photos). Escape closes; Tab stays put.
+    this.boundDangerKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopImmediatePropagation()
+        e.preventDefault()
+        this.closeMenu()
+        return
+      }
+      if (e.key === 'Tab') {
+        e.preventDefault()
+        slider.focus()
+        return
+      }
+      if (
+        [
+          'ArrowLeft',
+          'ArrowRight',
+          'ArrowUp',
+          'ArrowDown',
+          'Home',
+          'End',
+          'PageUp',
+          'PageDown'
+        ].includes(e.key)
+      ) {
+        e.stopImmediatePropagation()
+      }
+    }
+    window.addEventListener('keydown', this.boundDangerKey, true)
+    slider.focus()
+    // Ask for the real level; `applyBrightness` moves the slider to it.
+    this.callbacks.onBrightness(null)
+  }
+
+  /** Place a dropdown under its trigger, kept on screen and flipped above
+   * the trigger when there is no room below. */
+  private placeDropdown(dropdown: HTMLElement, trigger: HTMLElement): void {
+    const rect = trigger.getBoundingClientRect()
+    const dw = dropdown.offsetWidth
+    const dh = dropdown.offsetHeight
+    let left = rect.left + rect.width / 2 - dw / 2
+    let top = rect.bottom + 8
+    left = Math.max(8, Math.min(left, window.innerWidth - dw - 8))
+    if (top + dh > window.innerHeight - 8) top = rect.top - dh - 8
+    dropdown.style.left = `${left}px`
+    dropdown.style.top = `${top}px`
+  }
+
   /** Build a vertical divider separating dock groups (#763). */
   private buildDivider(): HTMLElement {
     const div = document.createElement('span')
@@ -1058,15 +1272,7 @@ export class Dock {
     })
     dropdown.insertBefore(sentinel, dropdown.firstChild)
     this.dockRoot.appendChild(dropdown)
-    const rect = triggerBtn.getBoundingClientRect()
-    const dw = dropdown.offsetWidth
-    const dh = dropdown.offsetHeight
-    let left = rect.left + rect.width / 2 - dw / 2
-    let top = rect.bottom + 8
-    left = Math.max(8, Math.min(left, window.innerWidth - dw - 8))
-    if (top + dh > window.innerHeight - 8) top = rect.top - dh - 8
-    dropdown.style.left = `${left}px`
-    dropdown.style.top = `${top}px`
+    this.placeDropdown(dropdown, triggerBtn)
     this.boundDangerOutside = (ev: PointerEvent) => {
       const target = ev.target as Node | null
       if (target && !dropdown.contains(target) && !triggerBtn.contains(target)) {
@@ -1155,6 +1361,7 @@ export class Dock {
       this.boundDangerOutside = null
     }
     this.dockRoot.querySelector(`#${DANGER_DROPDOWN_ID}`)?.remove()
+    window.clearTimeout(this.brightnessTimer)
     this.menuOpen = false
     const trigger = this.menuTrigger
     this.menuTrigger = null
@@ -1583,4 +1790,9 @@ export class Dock {
     }
     return frame
   }
+}
+
+/** A 0-1 brightness as the slider's whole percent, never below its minimum. */
+export function brightnessPercent(value: number): number {
+  return Math.max(MIN_BRIGHTNESS_PERCENT, Math.min(100, Math.round(value * 100)))
 }

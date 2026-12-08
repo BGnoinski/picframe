@@ -1771,3 +1771,225 @@ def test_model_config_change_without_new_media_types_sends_nothing(
     )
 
     assert sent == []
+
+
+def _dock_renderer(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path: Any,
+    *,
+    display_power: Any = None,
+    media_library: Any = None,
+    network_manager: Any = None,
+) -> WebKitOverlayRenderer:
+    renderer = WebKitOverlayRenderer(
+        event_publisher=mock_publisher,
+        event_subscriber=mock_subscriber,
+        plugin_loader=plugin_loader,
+        html_dir=str(tmp_path),
+        plugin_dir=str(tmp_path),
+        ws_port=9000,
+        overlay_config={"enabled": True},
+        display_power=display_power,
+        media_library=media_library,
+        network_manager=network_manager,
+    )
+    renderer._availability = True
+    return renderer
+
+
+def test_dock_brightness_value_is_published_as_set_brightness(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path
+) -> None:
+    from picframe.core.renderers.overlay_ipc import BrightnessRequestEvent
+
+    renderer = _dock_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+
+    with patch.object(renderer, "_send_command") as mock_send:
+        renderer._handle_event(BrightnessRequestEvent(value=0.3))
+
+    event = mock_publisher.publish.call_args[0][0]
+    assert event == CommandEvent(command=Command.SET_BRIGHTNESS, payload=0.3)
+    mock_send.assert_not_called()
+
+
+def test_dock_brightness_question_is_answered_with_the_display_level(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    from picframe.core.renderers.overlay_ipc import (
+        BrightnessRequestEvent,
+        BrightnessResultCommand,
+    )
+
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    display_power = MagicMock()
+    display_power.get_brightness.return_value = 0.06
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, display_power=display_power
+    )
+
+    with patch.object(renderer, "_send_command") as mock_send:
+        renderer._handle_event(BrightnessRequestEvent(value=None))
+
+    mock_send.assert_called_once_with(BrightnessResultCommand(value=0.06))
+    mock_publisher.publish.assert_not_called()
+
+
+def test_dock_brightness_question_without_display_power_answers_unknown(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    from picframe.core.renderers.overlay_ipc import (
+        BrightnessRequestEvent,
+        BrightnessResultCommand,
+    )
+
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    renderer = _dock_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+
+    with patch.object(renderer, "_send_command") as mock_send:
+        renderer._handle_event(BrightnessRequestEvent(value=None))
+
+    mock_send.assert_called_once_with(BrightnessResultCommand(value=None))
+
+
+def test_dock_remove_moves_everything_on_screen_to_the_bin_and_moves_on(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    from picframe.core.models.media import DisplayLayout
+    from picframe.core.renderers.overlay_ipc import INPUT_ACTION_TRASH_CURRENT
+
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    library = MagicMock()
+    library.trash.return_value = {"trashed": [7, 8], "failed": []}
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, media_library=library
+    )
+    renderer._running = True
+    pair = DisplayItem(
+        layout=DisplayLayout.PORTRAIT_PAIR,
+        items=[_make_media_item(id=7), _make_media_item(id=8, filepath="/photos/b.jpg")],
+    )
+    with patch.object(renderer, "_send_command"):
+        renderer._on_media_changed(CurrentMediaChangedEvent(media_item=pair))
+
+    renderer._handle_event(InputEvent(action=INPUT_ACTION_TRASH_CURRENT))
+
+    library.trash.assert_called_once_with((7, 8))
+    mock_publisher.publish.assert_called_once_with(CommandEvent(command=Command.NEXT))
+
+
+def test_dock_remove_does_not_skip_when_nothing_was_moved(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    from picframe.core.renderers.overlay_ipc import INPUT_ACTION_TRASH_CURRENT
+    from picframe.core.services.media_library import MediaLibraryError
+
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    library = MagicMock()
+    library.trash.return_value = {"trashed": [], "failed": [{"id": 7, "reason": "outside"}]}
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, media_library=library
+    )
+    renderer._on_screen_media_ids = (7,)
+
+    renderer._handle_event(InputEvent(action=INPUT_ACTION_TRASH_CURRENT))
+    mock_publisher.publish.assert_not_called()
+
+    library.trash.side_effect = MediaLibraryError("bin inside pictures")
+    renderer._handle_event(InputEvent(action=INPUT_ACTION_TRASH_CURRENT))
+    published = mock_publisher.publish.call_args[0][0]
+    assert isinstance(published, SystemErrorEvent)
+
+
+def test_dock_remove_without_a_bin_or_media_does_nothing(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, caplog
+) -> None:
+    from picframe.core.renderers.overlay_ipc import INPUT_ACTION_TRASH_CURRENT
+
+    library = MagicMock()
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, media_library=library
+    )
+
+    with caplog.at_level("WARNING"):
+        renderer._handle_event(InputEvent(action=INPUT_ACTION_TRASH_CURRENT))
+
+    library.trash.assert_not_called()
+    mock_publisher.publish.assert_not_called()
+    assert "nothing is on screen" in caplog.text
+
+
+def test_address_panel_gets_the_frame_url_and_qr_once(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    from picframe.core.renderers.overlay_ipc import PluginDataCommand
+
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    network = MagicMock()
+    network.status.return_value = NetworkStatus(
+        connected=True, hostname="picframe", ip_address="10.0.0.93"
+    )
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, network_manager=network
+    )
+
+    with patch.object(renderer, "_send_command") as mock_send:
+        renderer._handle_event(ReadyEvent())
+        renderer._refresh_address(force=True)
+
+    mock_send.assert_called_once()
+    command = mock_send.call_args[0][0]
+    assert isinstance(command, PluginDataCommand)
+    assert command.plugin_id == "address"
+    assert command.key == "address"
+    assert command.value["url"] == "http://10.0.0.93:9000/"
+    assert command.value["hostname"] == "picframe"
+    assert command.value["qr"] and set("".join(command.value["qr"])) <= {"0", "1"}
+
+
+def test_address_panel_says_offline_when_disconnected(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    network = MagicMock()
+    network.status.return_value = NetworkStatus(connected=False)
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, network_manager=network
+    )
+
+    with patch.object(renderer, "_send_command") as mock_send:
+        renderer._refresh_address(force=True)
+
+    assert mock_send.call_args[0][0].value == {"url": None, "qr": None, "hostname": None}
+
+
+def test_address_refresh_is_rate_limited(
+    mock_publisher, mock_subscriber, plugin_loader, tmp_path, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        "picframe.core.renderers.webkit_overlay_renderer.threading.Thread", _InlineThread
+    )
+    network = MagicMock()
+    network.status.return_value = NetworkStatus(connected=False)
+    renderer = _dock_renderer(
+        mock_publisher, mock_subscriber, plugin_loader, tmp_path, network_manager=network
+    )
+
+    with patch.object(renderer, "_send_command"):
+        renderer._refresh_address(force=True)
+        renderer._refresh_address()
+
+    assert network.status.call_count == 1

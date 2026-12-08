@@ -258,7 +258,7 @@ def test_v2_migration_rewrites_legacy_strftime_text_overlay_format(
         migrated = repo.get_app_config("viewer.text_overlay_format")
         assert migrated == "title caption who date location"
         version = repo._conn.execute("SELECT version FROM schema_version").fetchone()["version"]
-        assert version == 3
+        assert version == 4
     finally:
         repo.close()
 
@@ -417,5 +417,64 @@ def test_v3_migration_keeps_a_caption_the_user_chose(tmp_path: Path, user_value:
     repo = SQLiteConfigRepository(str(db_path))
     try:
         assert repo.get_app_config("viewer.text_overlay_format") == user_value
+    finally:
+        repo.close()
+
+
+def _config_db_with_plugins(
+    tmp_path: Path, enabled: list[str] | None, visible: list[str] | None
+) -> Path:
+    """A v3 config db holding the given overlay plugin lists (None = not stored)."""
+    db_path = _legacy_config_db(tmp_path, "title caption who date location")
+    conn = sqlite3.connect(db_path)
+    conn.execute("DELETE FROM schema_version")
+    conn.execute("INSERT INTO schema_version (version) VALUES (3)")
+    if enabled is not None:
+        conn.execute(
+            "INSERT INTO app_config (key, value) VALUES (?, ?)",
+            ("overlay.enabled_plugins", json.dumps(enabled)),
+        )
+    if visible is not None:
+        conn.execute(
+            "INSERT INTO app_config (key, value) VALUES (?, ?)",
+            ("overlay.visible_plugins", json.dumps(visible)),
+        )
+    conn.commit()
+    conn.close()
+    return db_path
+
+
+def test_v4_migration_turns_on_the_address_panel(tmp_path: Path) -> None:
+    db_path = _config_db_with_plugins(tmp_path, ["clock", "meta", "wifi", "settings"], ["clock"])
+    repo = SQLiteConfigRepository(str(db_path))
+    try:
+        assert repo.get_app_config("overlay.enabled_plugins") == [
+            "clock",
+            "meta",
+            "wifi",
+            "settings",
+            "address",
+        ]
+        assert repo.get_app_config("overlay.visible_plugins") == ["clock", "address"]
+    finally:
+        repo.close()
+
+
+def test_v4_migration_leaves_a_frame_that_already_has_it(tmp_path: Path) -> None:
+    db_path = _config_db_with_plugins(tmp_path, ["clock", "address"], [])
+    repo = SQLiteConfigRepository(str(db_path))
+    try:
+        assert repo.get_app_config("overlay.enabled_plugins") == ["clock", "address"]
+        assert repo.get_app_config("overlay.visible_plugins") == []
+    finally:
+        repo.close()
+
+
+def test_v4_migration_skips_frames_without_stored_plugin_lists(tmp_path: Path) -> None:
+    db_path = _config_db_with_plugins(tmp_path, None, None)
+    repo = SQLiteConfigRepository(str(db_path))
+    try:
+        assert repo.get_app_config("overlay.enabled_plugins") is None
+        assert repo.get_app_config("overlay.visible_plugins") is None
     finally:
         repo.close()

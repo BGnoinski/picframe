@@ -99,6 +99,24 @@ frame shows its usual "no pictures" screen until you pick another choice.
 The button is hidden when the frame was started without the settings service
 the Settings panel uses.
 
+### Remove button
+
+Next to the photos / videos button, the bin icon ("Remove from frame") moves
+whatever is on screen to the recycle bin, after a confirmation. A portrait pair
+removes both photos. The frame then shows the next item. The files go to the
+same recycle bin as the web Media page, where they can be restored for 30 days.
+
+### Brightness button
+
+The sun icon, in the system group before the orientation and System buttons,
+opens a brightness slider under it. The slider starts at the screen's current
+level (read with `brightnessctl`; an HDMI monitor starts at 100% because its
+level is not read back) and changes the brightness as it moves, the same way
+the Remote page's slider does. It stops at 5%, so it cannot turn the screen
+fully dark; Display Off in the System menu does that. While the slider is open
+the arrow keys move it instead of changing the photo. Tap the button again, tap
+elsewhere or press Escape to close it.
+
 ### Portrait / landscape button
 
 When Picframe finds the screen it drives (for example `DSI-2` on the Touch
@@ -126,7 +144,8 @@ For 180 or 270 degrees, use the Display Rotation setting in the web UI.
 When you use a **mouse**, resting the pointer on a dock icon for a moment shows
 a small label above it — "Previous", "Play / Pause", "Next", the plugin's
 display name (e.g. "Clock", "Weather"), "Showing: Photos only" (or the
-current choice) for the photos / videos button, "Switch to landscape" or
+current choice) for the photos / videos button, "Remove from frame" for the
+bin button, "Brightness" for the sun button, "Switch to landscape" or
 "Switch to portrait" for the orientation button, or "System" for the power
 menu. This is a
 mouse-only convenience; touch and keyboard users get the same text via the
@@ -134,7 +153,7 @@ icon's accessibility label.
 
 ## Built-in plugins
 
-Six plugins ship with picframe and are copied to
+Seven plugins ship with picframe and are copied to
 `~/.picframe/overlay-plugins/` by `picframe init`. Activate the ones you want from
 the **Appearance** tab (Touch Overlay → Overlay plugins), configure their
 options and panel layout under **Settings → Touch Overlay**, and pick the
@@ -251,6 +270,18 @@ icon again, tap anywhere outside it, or leave it untouched for 60 seconds. For
 the last 10 seconds it shows a countdown, and any tap on the panel keeps it
 open; it also stays open while a scan or connection is still running. It has no options. Activate it from the **Appearance**
 tab like any other plugin.
+
+### Web Address (address)
+
+Shows the frame's web address as a QR code, with the address written under it,
+so a phone can scan it to open the Remote, Upload and Settings pages. It sits
+in the top-left corner, opposite the clock, and is on by default: it appears
+with the clock when the frame is tapped and fades with the dock. The address
+uses the frame's IP address and web port (`http://<ip>:9000/` by default); the
+frame checks the network when the overlay starts and then about once a minute
+as photos change, so it follows a Wi-Fi change. While the frame has no network
+the panel says to connect it to Wi-Fi instead. It has no options; move or
+resize it under **Settings -> Touch Overlay** like any other panel.
 
 ### Settings (settings)
 

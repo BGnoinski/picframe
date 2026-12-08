@@ -17,6 +17,8 @@
  * between portrait and landscape, which restarts Picframe.
  * `show_all` / `show_images` / `show_videos` come from the dock's media
  * button and choose which kinds of media the slideshow shows.
+ * `trash_current` (the dock's remove button, confirmed) moves what is on
+ * screen to the recycle bin and shows the next item.
  * `__request_config` is the boot handshake. */
 export type InputAction =
   | 'prev'
@@ -31,6 +33,7 @@ export type InputAction =
   | 'show_all'
   | 'show_images'
   | 'show_videos'
+  | 'trash_current'
   | '__request_config'
 
 /** Overlay display duration policy. */

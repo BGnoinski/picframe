@@ -40,12 +40,15 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
 - Touch overlay & plugins (WebKitGTK, on by default)
   - touch / mouse / keyboard playback control over photos and video
   - pluggable HTML widgets: Clock, Photo Info (+ GPS map), Photo Caption, Weather, Wi-Fi setup,
-    and a touchscreen Settings panel (picture timing and fit, clock, uploads, web password)
+    a QR code with the frame's web address, and a touchscreen Settings panel (picture timing
+    and fit, clock, uploads, web password)
+  - dock buttons for brightness and for moving the photo on screen to the recycle bin
   - per-plugin position, size, opacity, and idle-fade layout
 - Media ingest (off by default)
   - upload photos and videos from a phone or computer browser on the Upload page
   - browse everything on the frame on the Media page, see details, and delete
     to a recycle bin that keeps files for 30 days
+  - set the frame's time zone from Settings, or match the phone's in one tap
   - update the frame software from GitHub with one button (Settings > Updates),
     from a repository and branch you choose, with automatic rollback if the new
     version does not start

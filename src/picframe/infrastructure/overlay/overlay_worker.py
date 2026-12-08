@@ -41,11 +41,14 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
+    INPUT_ACTION_TRASH_CURRENT,
     MEDIA_TYPE_ACTIONS,
     NETWORK_REQUESTS,
     SETTINGS_PLUGIN_ID,
     SETTINGS_REQUESTS,
     WIFI_PLUGIN_ID,
+    BrightnessRequestEvent,
+    BrightnessResultCommand,
     InputEvent,
     MediaChangedCommand,
     NetworkRequestEvent,
@@ -54,6 +57,7 @@ from picframe.core.renderers.overlay_ipc import (
     OverlayErrorEvent,
     OverlayIpcMessage,
     PlaybackStateChangedCommand,
+    PluginDataCommand,
     ReadyEvent,
     ReloadCommand,
     SetConfigCommand,
@@ -292,6 +296,10 @@ class OverlayWorker:
                     "error": command.error,
                 },
             )
+        elif isinstance(command, BrightnessResultCommand):
+            self._push_brightness_to_shell(command.value)
+        elif isinstance(command, PluginDataCommand):
+            self._push_plugin_data_to_shell(command.plugin_id, command.key, command.value)
         elif isinstance(command, ShutdownCommand):
             return False
         return True
@@ -442,6 +450,16 @@ class OverlayWorker:
         )
         self._push_to_shell(js)
 
+    def _push_brightness_to_shell(self, value: float | None) -> None:
+        """Tell the dock's brightness slider the current level (headless no-op)."""
+        if self._web_view is None or not WEBKIT_AVAILABLE:
+            return
+        js = (
+            "if(window.picframe&&window.picframe.applyBrightness)"
+            f"{{window.picframe.applyBrightness({json.dumps(value)});}}"
+        )
+        self._push_to_shell(js)
+
     def _handle_bridge_message(self, data: dict[str, Any]) -> None:
         """Handle a parsed message from the JS shell bridge (GTK-free, testable).
 
@@ -478,9 +496,19 @@ class OverlayWorker:
             INPUT_ACTION_SHUTDOWN_HOST,
             INPUT_ACTION_STOP,
             INPUT_ACTION_ROTATE_DISPLAY,
+            INPUT_ACTION_TRASH_CURRENT,
             *MEDIA_TYPE_ACTIONS,
         ):
             self.emit_input(action)
+        elif action == "__brightness":
+            # The dock's brightness slider: a number sets the level, anything
+            # else asks for the current one. Out-of-range numbers are clamped
+            # here; booleans are not numbers for this purpose.
+            raw = data.get("value")
+            value: float | None = None
+            if isinstance(raw, (int, float)) and not isinstance(raw, bool):
+                value = max(0.0, min(1.0, float(raw)))
+            self.emit_brightness_request(value)
         elif action == "__set_visible_plugins":
             # The dock toggle changed the expanded plugin set (#765). Forward
             # the next list to the main process; the renderer republishes it as
@@ -712,6 +740,10 @@ class OverlayWorker:
     def emit_input(self, action: str) -> None:
         """Send an input event to the main process."""
         self._send_event(InputEvent(action=action))
+
+    def emit_brightness_request(self, value: float | None) -> None:
+        """Ask the main process to set (``value``) or read (None) the brightness."""
+        self._send_event(BrightnessRequestEvent(value=value))
 
     def emit_visible_plugins(self, visible_plugins: tuple[str, ...]) -> None:
         """Forward a dock-driven visible-plugin change to the main process (#765)."""

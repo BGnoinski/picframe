@@ -248,10 +248,12 @@ overlay:
   - meta
   - wifi
   - settings
+  - address
   # Which plugins are currently expanded on screen (multi-widget, #752). A list
   # so several widgets can show at once; an empty list = dock only.
   visible_plugins:
   - clock
+  - address
   # Which input device classes are active. Remove one to disable, e.g.
   # ["mouse","keyboard"] on a kiosk. Activity tracking counts any enabled event.
   enabled_input_types:

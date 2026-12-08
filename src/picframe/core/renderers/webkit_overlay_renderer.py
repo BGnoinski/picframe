@@ -56,9 +56,11 @@ from picframe.core.exceptions import NetworkError
 from picframe.core.models.media import DisplayItem, MediaItem
 from picframe.core.models.network import NetworkStatus
 from picframe.core.models.overlay import PluginDescriptor
-from picframe.core.ports.hal import INetworkManager
+from picframe.core.ports.hal import IDisplayPower, INetworkManager
 from picframe.core.ports.overlay import IOverlayController
 from picframe.core.renderers.overlay_ipc import (
+    ADDRESS_DATA_KEY,
+    ADDRESS_PLUGIN_ID,
     INPUT_ACTION_DISPLAY_OFF,
     INPUT_ACTION_NEXT,
     INPUT_ACTION_PREV,
@@ -68,6 +70,7 @@ from picframe.core.renderers.overlay_ipc import (
     INPUT_ACTION_SHUTDOWN_HOST,
     INPUT_ACTION_STOP,
     INPUT_ACTION_TOGGLE,
+    INPUT_ACTION_TRASH_CURRENT,
     MEDIA_TYPE_ACTIONS,
     NETWORK_REQUEST_CONNECT,
     NETWORK_REQUEST_SCAN,
@@ -75,6 +78,8 @@ from picframe.core.renderers.overlay_ipc import (
     SETTINGS_REQUEST_SET,
     SETTINGS_REQUEST_SET_PASSWORD,
     SETTINGS_REQUEST_STATUS,
+    BrightnessRequestEvent,
+    BrightnessResultCommand,
     InputEvent,
     MediaChangedCommand,
     NetworkRequestEvent,
@@ -83,6 +88,7 @@ from picframe.core.renderers.overlay_ipc import (
     OverlayErrorEvent,
     OverlayIpcMessage,
     PlaybackStateChangedCommand,
+    PluginDataCommand,
     ReadyEvent,
     ReloadCommand,
     SetConfigCommand,
@@ -98,6 +104,7 @@ from picframe.core.services.frame_settings import (
     FrameSettings,
     FrameSettingsError,
 )
+from picframe.core.services.media_library import MediaLibraryError, MediaLibraryService
 from picframe.core.utils.qr_code import qr_matrix
 from picframe.infrastructure.os import egl_probe
 from picframe.infrastructure.overlay.plugin_loader import PluginLoader
@@ -109,6 +116,9 @@ _WORKER_SOCKET_TIMEOUT_SECONDS = float(
     os.environ.get("PICFRAME_OVERLAY_WORKER_SOCKET_TIMEOUT", "20")
 )
 _WORKER_SOCKET_POLL_SECONDS = 0.1
+# How often the address panel's QR code is rebuilt at most: often enough to
+# follow a Wi-Fi change, rarely enough that nmcli is not run on every photo.
+_ADDRESS_REFRESH_SECONDS = 60.0
 
 # Genuine playback states published by the engine's ``_change_state`` (#783).
 # ``CONFIG_CHANGED`` (ConfigService) and ``STATS_UPDATED``/``SLEEPING`` (system
@@ -193,6 +203,17 @@ def _media_item_to_overlay_dict(item: MediaItem) -> dict[str, Any]:
         "exif": exif,
         "location": location,
     }
+
+
+def _display_item_media_ids(media_item: Any) -> tuple[int, ...]:
+    """The library ids of everything a ``CurrentMediaChangedEvent`` puts on screen."""
+    if isinstance(media_item, DisplayItem):
+        items = list(media_item.items)
+    elif isinstance(media_item, MediaItem):
+        items = [media_item]
+    else:
+        return ()
+    return tuple(item.id for item in items if isinstance(item.id, int))
 
 
 def _display_item_to_overlay_dict(media_item: Any) -> dict[str, Any]:
@@ -346,6 +367,8 @@ class WebKitOverlayRenderer(IOverlayController):
         network_manager: INetworkManager | None = None,
         frame_settings: FrameSettings | None = None,
         display_rotation_state: Callable[[], dict[str, Any]] | None = None,
+        display_power: IDisplayPower | None = None,
+        media_library: MediaLibraryService | None = None,
     ) -> None:
         self._publisher = event_publisher
         self._subscriber = event_subscriber
@@ -376,6 +399,19 @@ class WebKitOverlayRenderer(IOverlayController):
         # config change re-sends the config only when the dock's media button
         # has something new to show.
         self._last_media_types: str | None = None
+        # Reads the brightness for the dock's slider (setting it goes through
+        # ``Command.SET_BRIGHTNESS`` like the Remote page).
+        self._display_power = display_power
+        # Moves what is on screen to the recycle bin for the dock's remove
+        # button; the same service the Media page uses, so the bin stays one.
+        self._media_library = media_library
+        # Media ids on screen now (two for a portrait pair), for that button.
+        self._on_screen_media_ids: tuple[int, ...] = ()
+        self._on_screen_lock_ids = threading.Lock()
+        # The address panel's last pushed value and when it was rebuilt.
+        self._address_lock = threading.Lock()
+        self._last_address: dict[str, Any] | None = None
+        self._address_checked_at = 0.0
 
         self._socket_path = f"/tmp/picframe_overlay_{os.getpid()}.sock"
         self._worker_process: subprocess.Popen[str] | None = None
@@ -688,7 +724,13 @@ class WebKitOverlayRenderer(IOverlayController):
         """Translate worker IPC events into domain events."""
         if isinstance(event, ReadyEvent):
             logger.info("Overlay worker reported ready.")
+            self._refresh_address(force=True)
+        elif isinstance(event, BrightnessRequestEvent):
+            self._start_brightness_request(event.value)
         elif isinstance(event, InputEvent):
+            if event.action == INPUT_ACTION_TRASH_CURRENT:
+                self._start_trash_current()
+                return
             media_types = MEDIA_TYPE_ACTIONS.get(event.action)
             if media_types is not None:
                 self._start_media_types_change(media_types)
@@ -742,6 +784,117 @@ class WebKitOverlayRenderer(IOverlayController):
             self._publisher.publish(
                 OverlayVisibilityChangedEvent(on_screen_plugins=event.on_screen_plugins)
             )
+
+    def _start_brightness_request(self, value: float | None) -> None:
+        """Set the brightness, or read it for the dock's slider (off this thread)."""
+        if value is not None:
+            self._publisher.publish(
+                CommandEvent(command=Command.SET_BRIGHTNESS, payload=max(0.0, min(1.0, value)))
+            )
+            return
+        threading.Thread(
+            target=self._answer_brightness,
+            name="OverlayBrightness",
+            daemon=True,
+        ).start()
+
+    def _answer_brightness(self) -> None:
+        level: float | None = None
+        if self._display_power is not None:
+            try:
+                level = self._display_power.get_brightness()
+            except Exception as exc:
+                logger.warning(f"WebKitOverlayRenderer: Could not read the brightness: {exc}")
+        self._send_command(BrightnessResultCommand(value=level))
+
+    def _start_trash_current(self) -> None:
+        """Move what is on screen to the recycle bin, off the IPC thread."""
+        with self._on_screen_lock_ids:
+            media_ids = self._on_screen_media_ids
+        if self._media_library is None or not media_ids:
+            logger.warning(
+                "WebKitOverlayRenderer: dock asked to remove the current item, but %s.",
+                "the recycle bin is not available" if media_ids else "nothing is on screen",
+            )
+            return
+        threading.Thread(
+            target=self._trash_current,
+            args=(media_ids,),
+            name="OverlayTrashCurrent",
+            daemon=True,
+        ).start()
+
+    def _trash_current(self, media_ids: tuple[int, ...]) -> None:
+        if self._media_library is None:
+            return
+        try:
+            result = self._media_library.trash(media_ids)
+        except MediaLibraryError as exc:
+            message = f"Could not move this to the recycle bin: {exc}"
+            logger.error(f"WebKitOverlayRenderer: {message}")
+            self._publisher.publish(
+                SystemErrorEvent(message=message, component="WebKitOverlayRenderer")
+            )
+            return
+        for failure in result.get("failed", []):
+            logger.warning(
+                "WebKitOverlayRenderer: media %s was not moved to the recycle bin (%s).",
+                failure.get("id"),
+                failure.get("reason"),
+            )
+        if result.get("trashed"):
+            logger.info(
+                "WebKitOverlayRenderer: moved media %s to the recycle bin from the dock.",
+                result["trashed"],
+            )
+            self._publisher.publish(CommandEvent(command=Command.NEXT))
+
+    def _refresh_address(self, force: bool = False) -> None:
+        """Rebuild the address panel's QR code off this thread, at most once a minute."""
+        if self._network_manager is None:
+            return
+        now = time.monotonic()
+        with self._address_lock:
+            if not force and now - self._address_checked_at < _ADDRESS_REFRESH_SECONDS:
+                return
+            self._address_checked_at = now
+        threading.Thread(
+            target=self._push_address,
+            name="OverlayAddress",
+            daemon=True,
+        ).start()
+
+    def _push_address(self) -> None:
+        address = self._address_info()
+        with self._address_lock:
+            if address == self._last_address:
+                return
+            self._last_address = address
+        self._send_command(
+            PluginDataCommand(plugin_id=ADDRESS_PLUGIN_ID, key=ADDRESS_DATA_KEY, value=address)
+        )
+
+    def _address_info(self) -> dict[str, Any]:
+        """The frame's web address and its QR code, for the address panel."""
+        info: dict[str, Any] = {"url": None, "qr": None, "hostname": None}
+        if self._network_manager is None:
+            return info
+        try:
+            status = self._network_manager.status()
+        except Exception as exc:
+            logger.warning(f"WebKitOverlayRenderer: Could not read the network status: {exc}")
+            return info
+        if not status.connected or not status.ip_address:
+            return info
+        port = "" if self._ws_port == 80 else f":{self._ws_port}"
+        url = f"http://{status.ip_address}{port}/"
+        info["url"] = url
+        info["hostname"] = status.hostname
+        try:
+            info["qr"] = qr_matrix(url)
+        except Exception as exc:
+            logger.warning(f"WebKitOverlayRenderer: Could not build the address QR code: {exc}")
+        return info
 
     def _start_network_request(self, event: NetworkRequestEvent) -> None:
         """Answer a Wi-Fi plugin request on a short-lived thread.
@@ -1080,6 +1233,9 @@ class WebKitOverlayRenderer(IOverlayController):
                 getattr(event.media_item.primary, "filepath", "?"),
             )
             return
+        with self._on_screen_lock_ids:
+            self._on_screen_media_ids = _display_item_media_ids(event.media_item)
+        self._refresh_address()
         media = _display_item_to_overlay_dict(event.media_item)
         logger.debug(
             "Overlay media_changed: file=%s type=%s",

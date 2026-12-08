@@ -28,6 +28,7 @@ from picframe.core.services.config_service import ConfigService
 from picframe.core.services.hardware_input import HardwareInputService
 from picframe.core.services.image_processing import ImageProcessingService
 from picframe.core.services.logging_service import PicframeLoggingService
+from picframe.core.services.media_library import MediaLibraryService
 from picframe.core.services.playlist import PlaylistManager
 from picframe.core.services.renderer_assets import validate_renderer_assets
 from picframe.core.services.resource_paths import (
@@ -247,6 +248,9 @@ def run_picframe(
         str(overlay_config_section.get("plugin_dir", "~/.picframe/overlay-plugins"))
     )
     overlay_html_dir = html_dir or str(resource_paths.html_dir)
+    # One recycle bin service for the Media page and the dock's remove button,
+    # so their moves and the bin index never interleave.
+    media_library = MediaLibraryService(_config_repo, media_repo)
     overlay_controller = WebKitOverlayRenderer(
         event_publisher=event_bus,
         event_subscriber=event_bus,
@@ -259,6 +263,8 @@ def run_picframe(
         network_manager=hal_adapters.network_manager,
         frame_settings=FrameSettings(_config_repo, auth_store, event_bus),
         display_rotation_state=display_rotation_service.dock_state,
+        display_power=hal_adapters.display_power,
+        media_library=media_library,
     )
     if overlay_enabled and overlay_controller.is_available():
         logger.info("Starting overlay controller (WebKitGTK).")
@@ -327,6 +333,7 @@ def run_picframe(
         network_manager=hal_adapters.network_manager,
         auth_store=auth_store,
         display_power=hal_adapters.display_power,
+        media_library=media_library,
     )
     web_server = WebServer(app, port=port)
 

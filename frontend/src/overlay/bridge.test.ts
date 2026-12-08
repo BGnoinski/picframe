@@ -1,5 +1,12 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { sendAction, sendNetworkRequest, setVisiblePlugins, setOnScreenPlugins } from './bridge'
+import {
+  registerApplyBrightness,
+  sendAction,
+  sendBrightness,
+  sendNetworkRequest,
+  setVisiblePlugins,
+  setOnScreenPlugins
+} from './bridge'
 
 beforeEach(() => {
   // Clean up any bridge left by a previous test
@@ -103,5 +110,32 @@ describe('sendNetworkRequest', () => {
       })
     }
     expect(() => sendNetworkRequest('wifi', { request_id: 'r1', request: 'scan' })).not.toThrow()
+  })
+})
+
+describe('brightness', () => {
+  it('sends a level, or null to ask for the current one', () => {
+    const send = vi.fn()
+    window.picframe = { send }
+    sendBrightness(0.4)
+    sendBrightness(null)
+    expect(send).toHaveBeenNthCalledWith(1, { action: '__brightness', value: 0.4 })
+    expect(send).toHaveBeenNthCalledWith(2, { action: '__brightness', value: null })
+  })
+
+  it('catches a throw from send', () => {
+    window.picframe = {
+      send: () => {
+        throw new Error('bridge down')
+      }
+    }
+    expect(() => sendBrightness(0.5)).not.toThrow()
+  })
+
+  it('registers the handler the worker answers through', () => {
+    const handler = vi.fn()
+    registerApplyBrightness(handler)
+    window.picframe?.applyBrightness?.(0.2)
+    expect(handler).toHaveBeenCalledWith(0.2)
   })
 })

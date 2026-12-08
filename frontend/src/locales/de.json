@@ -645,6 +645,17 @@
       "auto": "Automatisch (Hintergrundbeleuchtung, wenn vorhanden)",
       "backlight": "Hintergrundbeleuchtung aus (Tippen weckt ihn)",
       "output": "Bildschirm ganz ausschalten"
+    },
+    "timeZone": {
+      "title": "Zeitzone",
+      "description": "Uhr und Anzeigezeitplan richten sich nach der Zeitzone des Rahmens.",
+      "label": "Zeitzone",
+      "help": "Änderungen gelten sofort.",
+      "apply": "Übernehmen",
+      "useDevice": "Zeitzone dieses Geräts verwenden ({zone})",
+      "saved": "Der Rahmen verwendet jetzt {zone}.",
+      "loadFailed": "Die Zeitzone des Rahmens konnte nicht gelesen werden.",
+      "saveFailed": "Die Zeitzone konnte nicht geändert werden."
     }
   },
   "config": {

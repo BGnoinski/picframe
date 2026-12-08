@@ -23,7 +23,7 @@ def test_builtin_plugins_load_through_loader() -> None:
     loader = PluginLoader(_BUILTIN_PLUGINS_DIR)
     descriptors = loader.list_plugins()
     ids = {d.id for d in descriptors}
-    assert {"clock", "weather", "meta", "text"}.issubset(ids), ids
+    assert {"clock", "weather", "meta", "text", "address"}.issubset(ids), ids
 
 
 def test_each_builtin_plugin_has_html_entry() -> None:
@@ -340,3 +340,11 @@ def test_settings_plugin_html_uses_the_settings_channel_and_shared_keyboard() ->
         "upload_auth",
     ):
         assert f'"{setting}"' in html, setting
+
+
+def test_address_plugin_sits_opposite_the_clock() -> None:
+    loader = PluginLoader(_BUILTIN_PLUGINS_DIR)
+    by_id = {d.id: d for d in loader.list_plugins()}
+    assert by_id["clock"].position == "top-right"
+    assert by_id["address"].position == "top-left"
+    assert by_id["address"].trigger == ["icon"]

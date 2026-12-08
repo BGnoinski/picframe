@@ -313,6 +313,67 @@ class WaylandDisplayPower(IDisplayPower):
             self._last_brightness_error_signature = None
             logger.info("Set internal display brightness to %s%%", percent_int)
 
+    def get_brightness(self) -> float | None:
+        """Read the internal display's brightness (0.0 to 1.0).
+
+        While the screen sleeps with its backlight off this is the level it
+        wakes to. External monitors are not read (a DDC read is slow and often
+        unsupported), so they report None.
+        """
+        if self.is_external:
+            return None
+        if not self._is_on and self._off_with_backlight:
+            return self._level_to_fraction(self._restore_brightness)
+        try:
+            current = subprocess.run(
+                ["brightnessctl", "get"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=_BRIGHTNESS_TIMEOUT_SECONDS,
+            ).stdout.strip()
+            maximum = subprocess.run(
+                ["brightnessctl", "max"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=_BRIGHTNESS_TIMEOUT_SECONDS,
+            ).stdout.strip()
+        except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            logger.warning(
+                "WaylandDisplayPower: Could not read the brightness (%s).",
+                self._command_error_details(exc),
+            )
+            return None
+        if not (current.isdigit() and maximum.isdigit()) or int(maximum) <= 0:
+            return None
+        return max(0.0, min(1.0, int(current) / int(maximum)))
+
+    def _level_to_fraction(self, level: str | None) -> float | None:
+        """Turn a stored restore level ("62%" or a raw value) into 0.0-1.0."""
+        if not level:
+            return None
+        if level.endswith("%") and level[:-1].isdigit():
+            return max(0.0, min(1.0, int(level[:-1]) / 100))
+        if level.isdigit():
+            try:
+                maximum = subprocess.run(
+                    ["brightnessctl", "max"],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                    timeout=_BRIGHTNESS_TIMEOUT_SECONDS,
+                ).stdout.strip()
+            except (
+                subprocess.CalledProcessError,
+                FileNotFoundError,
+                subprocess.TimeoutExpired,
+            ):
+                return None
+            if maximum.isdigit() and int(maximum) > 0:
+                return max(0.0, min(1.0, int(level) / int(maximum)))
+        return None
+
     def _ensure_ddc_brightness_supported(self) -> bool:
         """Probe VCP 0x10 once before attempting DDC brightness writes."""
         if self._ddc_brightness_supported is True:

@@ -21,6 +21,9 @@ type ApplyPluginDataHandler = (pluginId: string, key: string, value: unknown) =>
  * (e.g. "PLAYING"/"PAUSED") over the IPC bridge so the dock's Play/Pause icon
  * and pause-pin stay in sync without the cross-origin `/ws/state` WebSocket. */
 type ApplyPlaybackStateHandler = (state: string) => void
+/** Brightness push: the level (0-1) the dock's slider asked for, or null
+ * when the display cannot report it. */
+type ApplyBrightnessHandler = (value: number | null) => void
 
 /**
  * A network request from the built-in Wi-Fi plugin. The shell relays it to the
@@ -65,6 +68,7 @@ type BridgeSendPayload =
   | { action: '__set_on_screen_plugins'; plugins: string[] }
   | ({ action: '__network'; plugin: string } & NetworkRequest)
   | ({ action: '__settings'; plugin: string } & SettingsRequest)
+  | { action: '__brightness'; value: number | null }
 
 interface PicframeBridge {
   send: (payload: BridgeSendPayload) => void
@@ -72,6 +76,7 @@ interface PicframeBridge {
   applyMedia?: ApplyMediaHandler
   applyPluginData?: ApplyPluginDataHandler
   applyPlaybackState?: ApplyPlaybackStateHandler
+  applyBrightness?: ApplyBrightnessHandler
 }
 
 declare global {
@@ -171,6 +176,24 @@ export function sendSettingsRequest(pluginId: string, request: SettingsRequest):
   } catch (e) {
     console.warn('picframe bridge sendSettingsRequest failed', e)
   }
+}
+
+/**
+ * Set the display brightness (0-1) from the dock's slider, or pass null to
+ * ask for the current level; the answer arrives through `applyBrightness`.
+ */
+export function sendBrightness(value: number | null): void {
+  const bridge = ensureBridge()
+  try {
+    bridge.send({ action: '__brightness', value })
+  } catch (e) {
+    console.warn('picframe bridge sendBrightness failed', e)
+  }
+}
+
+/** Register the handler the worker calls with the current brightness. */
+export function registerApplyBrightness(handler: ApplyBrightnessHandler): void {
+  ensureBridge().applyBrightness = handler
 }
 
 /** Register the handler the worker calls to push the live shell config. */

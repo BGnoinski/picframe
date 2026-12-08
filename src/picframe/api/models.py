@@ -69,6 +69,19 @@ class UpdateSourceRequest(BaseModel):
     branch: str = Field(max_length=200, examples=["main"])
 
 
+class TimeZoneStatusResponse(BaseModel):
+    """The frame's time zone and the zones it can switch to."""
+
+    timezone: str = Field(examples=["America/Edmonton"])
+    timezones: list[str] = Field(default_factory=list)
+
+
+class TimeZoneRequest(BaseModel):
+    """A new time zone for the frame."""
+
+    timezone: str = Field(min_length=1, max_length=64, examples=["Europe/Berlin"])
+
+
 class UpdateStartResponse(BaseModel):
     """An update job was started."""
 
@@ -723,9 +736,9 @@ class OverlayConfig(BaseModel):
     backend: Literal["webkit"] = "webkit"
     plugin_dir: str = "~/.picframe/overlay-plugins"
     enabled_plugins: list[str] = Field(
-        default_factory=lambda: ["clock", "meta", "wifi", "settings"]
+        default_factory=lambda: ["clock", "meta", "wifi", "settings", "address"]
     )
-    visible_plugins: list[str] = Field(default_factory=lambda: ["clock"])
+    visible_plugins: list[str] = Field(default_factory=lambda: ["clock", "address"])
     enabled_input_types: list[str] = Field(default_factory=lambda: ["touch", "mouse", "keyboard"])
     key_bindings: OverlayKeyBindings = Field(default_factory=OverlayKeyBindings)
     idle_hide_seconds: float = 15.0

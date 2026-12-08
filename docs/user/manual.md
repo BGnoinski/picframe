@@ -156,8 +156,8 @@ The installer **installs the WebKitGTK touch overlay packages by default**
 These are needed for the
 touch overlay and plugin system described in
 [Overlay & Plugins](overlay.md). The overlay is on by default, with the
-Clock, Photo Info and Wi-Fi plugins active, so a frame without a network can
-join Wi-Fi from its own touchscreen on first boot. Turn it off from the web
+Clock, Photo Info, Wi-Fi, Settings and Web Address plugins active, so a frame
+without a network can join Wi-Fi from its own touchscreen on first boot. Turn it off from the web
 UI's **Settings > Touch Overlay > Enable touch overlay** toggle (or by
 setting `overlay.enabled` to `false`; see the overlay docs). The toggle is
 boot-gated, so restart the picframe service after changing it.
@@ -581,6 +581,12 @@ for its transitions.
 The Media page and its API (`/api/library/...`) are protected by the Settings
 password, like the Settings and Logs pages, because they can delete files.
 
+With the touch overlay enabled, the dock's **Remove from frame** button (the
+bin icon next to the playback controls) does the same for whatever is on
+screen, after a confirmation: the photo or video (both photos of a portrait
+pair) moves to the recycle bin with the same 30-day restore window, and the
+frame shows the next item. Anyone who can touch the frame can use it.
+
 ### Software Updates
 
 **Settings > Updates** shows the installed build and the newest commit on the
@@ -861,6 +867,34 @@ night turns its display off. If the display does not change, for example
 because the screen was not ready yet at boot, the schedule tries again on its
 next few checks.
 
+### Time Zone
+
+The clock and the display schedule follow the frame's system time zone.
+Settings > Display > **Time zone** shows it and changes it straight away, with
+`timedatectl set-timezone`. When the page is opened on a phone or computer set
+to a different zone, a **Use this device's time zone** button sets the frame to
+match it in one tap.
+
+Changing the zone is a privileged call. The installer lets the Picframe user
+make it without a password through the same polkit rule it adds for Wi-Fi
+(`/etc/polkit-1/rules.d/50-picframe-network.rules`, action
+`org.freedesktop.timedate1.set-timezone`). A frame installed before that rule
+existed reports that it is not allowed to change the time zone; re-run the
+installer, or set the zone once with `sudo timedatectl set-timezone <Zone>`.
+The page and its API (`/api/system/timezone`) are protected by the Settings
+password.
+
+### Display Brightness
+
+Remote has a brightness slider, and with the touch overlay enabled the dock
+has one too: the sun button opens a slider that starts at the screen's current
+level and changes it as it moves. The dock slider stops at 5% so the screen
+cannot be turned all the way dark by accident; use Display Off for that. On a
+display with a backlight (such as the Touch Display 2) brightness is set with
+`brightnessctl`; on an HDMI monitor it is set with `ddcutil` when the monitor
+supports it, and the dock slider then starts at 100% because the monitor's
+level is not read back.
+
 ### Display Sleep and Tap to Wake
 
 `viewer.display_sleep` (Settings, next to the display output) chooses what
@@ -928,6 +962,18 @@ first-time setup with no known network, a captive-portal tool such as
 `comitup` can be installed at the OS level: it starts a temporary hotspot when
 no saved network is reachable and offers a setup page from a phone. It is
 independent of Picframe.
+
+### Web Address Panel
+
+The built-in **Web Address** overlay plugin shows the frame's web address as a
+QR code in the top-left corner, opposite the clock, so a phone can open the
+Remote, Upload and Settings pages by scanning it. It is on by default and,
+like the clock, appears when the frame is tapped and fades with the dock; its
+dock icon (a small QR code) shows or hides it. It uses the frame's IP address
+and web port, checks the network about once a minute, and asks for Wi-Fi when
+the frame is not connected. Frames set up before the panel existed get it
+turned on by a one-time config migration. Move or resize it like any other
+panel under Settings > Touch Overlay.
 
 ### Touchscreen Settings Panel
 

@@ -645,6 +645,17 @@
       "auto": "Automatic (backlight when the screen has one)",
       "backlight": "Backlight off (a tap wakes it)",
       "output": "Switch the screen off fully"
+    },
+    "timeZone": {
+      "title": "Time zone",
+      "description": "The clock and the display schedule follow the frame's time zone.",
+      "label": "Time zone",
+      "help": "Changes take effect right away.",
+      "apply": "Apply",
+      "useDevice": "Use this device's time zone ({zone})",
+      "saved": "The frame now uses {zone}.",
+      "loadFailed": "Could not read the frame's time zone.",
+      "saveFailed": "Could not change the time zone."
     }
   },
   "config": {

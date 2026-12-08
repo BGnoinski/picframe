@@ -1790,3 +1790,66 @@ def test_handle_settings_result_pushes_to_settings_plugin(
             {"request_id": "s1", "request": "status", "ok": True, "data": {"a": 1}, "error": ""},
         )
     ]
+
+
+def test_handle_bridge_message_forwards_the_remove_action(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from picframe.core.renderers.overlay_ipc import INPUT_ACTION_TRASH_CURRENT
+
+    worker = make_worker()
+    emitted: list[str] = []
+    monkeypatch.setattr(worker, "emit_input", lambda action: emitted.append(action))
+
+    worker._handle_bridge_message({"action": INPUT_ACTION_TRASH_CURRENT})
+
+    assert emitted == ["trash_current"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [
+        (0.4, 0.4),
+        (2, 1.0),
+        (-1, 0.0),
+        (None, None),
+        ("0.5", None),
+        (True, None),
+    ],
+)
+def test_handle_bridge_message_brightness_sets_or_asks(
+    monkeypatch: pytest.MonkeyPatch, raw: Any, expected: float | None
+) -> None:
+    worker = make_worker()
+    sent: list[Any] = []
+    monkeypatch.setattr(worker, "_send_event", lambda event: sent.append(event))
+
+    worker._handle_bridge_message({"action": "__brightness", "value": raw})
+
+    assert len(sent) == 1
+    assert sent[0].type == "brightness_request"
+    assert sent[0].value == expected
+
+
+def test_handle_brightness_result_and_plugin_data_reach_the_shell(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from picframe.core.renderers.overlay_ipc import BrightnessResultCommand, PluginDataCommand
+
+    worker = make_worker()
+    brightness: list[float | None] = []
+    pushed: list[tuple[str, str, Any]] = []
+    monkeypatch.setattr(worker, "_push_brightness_to_shell", brightness.append)
+    monkeypatch.setattr(
+        worker,
+        "_push_plugin_data_to_shell",
+        lambda plugin_id, key, value: pushed.append((plugin_id, key, value)),
+    )
+
+    assert worker.handle_command(BrightnessResultCommand(value=0.25)) is True
+    assert worker.handle_command(
+        PluginDataCommand(plugin_id="address", key="address", value={"url": "http://x/"})
+    )
+
+    assert brightness == [0.25]
+    assert pushed == [("address", "address", {"url": "http://x/"})]

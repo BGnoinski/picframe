@@ -3565,3 +3565,81 @@ def test_library_routes_require_settings_password(tmp_path: Path) -> None:
     assert (library.pic_dir / "a.jpg").exists()
     assert library.client.get("/api/library/items", headers=basic_auth()).status_code == 200
     assert library.client.get("/library", headers=basic_auth()).status_code == 200
+
+
+class _FakeTimeZoneService:
+    def __init__(self, error: Exception | None = None) -> None:
+        self.zone = "America/Edmonton"
+        self.error = error
+
+    def status(self) -> dict[str, Any]:
+        return {"timezone": self.zone, "timezones": ["America/Edmonton", "Europe/Berlin"]}
+
+    def set(self, zone: str) -> str:
+        if self.error is not None:
+            raise self.error
+        self.zone = zone
+        return zone
+
+
+def _time_zone_client(tmp_path: Path, service: Any) -> ASGITestClient:
+    base_dir = tmp_path / "picframe"
+    html_dir = base_dir / "html"
+    html_dir.mkdir(parents=True)
+    (html_dir / "index.html").write_text("<h1>Index</h1>")
+    resource_paths = ResourcePaths.from_base_dir(base_dir)
+    app = create_app(
+        cors_allowed_origins=["*"],
+        html_dir=str(html_dir),
+        resource_paths=resource_paths,
+        auth_store=BasicAuthStore(resource_paths),
+        time_zone_service=service,
+    )
+    return ASGITestClient(app)
+
+
+def test_time_zone_can_be_read_and_changed(tmp_path: Path) -> None:
+    service = _FakeTimeZoneService()
+    client = _time_zone_client(tmp_path, service)
+
+    status = client.get("/api/system/timezone")
+    changed = client.put("/api/system/timezone", json={"timezone": "Europe/Berlin"})
+
+    assert status.status_code == 200
+    assert status.json()["timezone"] == "America/Edmonton"
+    assert "Europe/Berlin" in status.json()["timezones"]
+    assert changed.status_code == 200
+    assert changed.json()["timezone"] == "Europe/Berlin"
+    assert service.zone == "Europe/Berlin"
+
+
+@pytest.mark.parametrize(
+    ("error", "status_code"),
+    [("invalid", 400), ("permission", 403), ("other", 503)],
+)
+def test_time_zone_errors_map_to_status_codes(tmp_path: Path, error: str, status_code: int) -> None:
+    from picframe.system_time import InvalidTimeZone, TimeZoneError, TimeZonePermissionError
+
+    exc = {
+        "invalid": InvalidTimeZone("Unknown time zone: 'Mars'"),
+        "permission": TimeZonePermissionError("not allowed; re-run the installer"),
+        "other": TimeZoneError("timedatectl is not available"),
+    }[error]
+    client = _time_zone_client(tmp_path, _FakeTimeZoneService(error=exc))
+
+    response = client.put("/api/system/timezone", json={"timezone": "Mars"})
+
+    assert response.status_code == status_code
+    assert response.json()["detail"] == str(exc)
+
+
+def test_time_zone_is_behind_the_settings_password(tmp_path: Path) -> None:
+    client = _time_zone_client(tmp_path, _FakeTimeZoneService())
+    client.put(
+        "/api/auth/config",
+        json={"scope": "settings", "username": "admin", "password": "secret"},
+    )
+
+    assert client.get("/api/system/timezone").status_code == 401
+    assert client.put("/api/system/timezone", json={"timezone": "UTC"}).status_code == 401
+    assert client.get("/api/system/timezone", headers=basic_auth()).status_code == 200

@@ -1,0 +1,9 @@
+{
+  "id": "address",
+  "name": "Web Address",
+  "description": "The frame's web address as a QR code, so a phone can open the remote, uploads and settings.",
+  "icon": "Q",
+  "trigger": "icon",
+  "position": "top-left",
+  "size": { "w": 240, "h": 290 }
+}

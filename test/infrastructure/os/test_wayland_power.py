@@ -6,6 +6,8 @@ import subprocess
 from typing import Any
 from unittest.mock import MagicMock, call, patch
 
+import pytest
+
 from picframe.core.events.dto import SystemErrorEvent
 from picframe.infrastructure.os.wayland_power import WaylandDisplayPower
 
@@ -225,9 +227,12 @@ def test_wayland_power_internal_brightness_uses_brightnessctl(mock_run: Any) -> 
 class _Commands:
     """Fake subprocess.run: records commands, answers brightnessctl get."""
 
-    def __init__(self, current: str = "2\n", fail: set[str] | None = None) -> None:
+    def __init__(
+        self, current: str = "2\n", fail: set[str] | None = None, maximum: str = "31\n"
+    ) -> None:
         self.calls: list[list[str]] = []
         self.current = current
+        self.maximum = maximum
         self.fail = fail or set()
 
     def __call__(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
@@ -236,7 +241,11 @@ class _Commands:
         for needle in self.fail:
             if needle in joined:
                 raise subprocess.CalledProcessError(1, cmd, output=b"", stderr=b"denied")
-        stdout: Any = self.current if cmd[:2] == ["brightnessctl", "get"] else b""
+        stdout: Any = b""
+        if cmd[:2] == ["brightnessctl", "get"]:
+            stdout = self.current
+        elif cmd[:2] == ["brightnessctl", "max"]:
+            stdout = self.maximum
         return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr=b"")
 
 
@@ -369,3 +378,43 @@ def test_unknown_sleep_mode_means_auto() -> None:
 
     assert adapter._sleep_mode == "auto"
     assert adapter.sleeps_with_backlight() is True
+
+
+def test_get_brightness_reads_the_backlight_as_a_fraction() -> None:
+    commands = _Commands(current="2\n", maximum="31\n")
+    adapter = _backlight_adapter()
+
+    with patch("subprocess.run", side_effect=commands):
+        level = adapter.get_brightness()
+
+    assert level == pytest.approx(2 / 31)
+
+
+def test_get_brightness_while_asleep_reports_the_wake_level() -> None:
+    commands = _Commands(current="2\n", maximum="31\n")
+    adapter = _backlight_adapter()
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+        asleep = adapter.get_brightness()
+        adapter.set_brightness(0.5)
+        after_change = adapter.get_brightness()
+
+    assert asleep == pytest.approx(2 / 31)
+    assert after_change == pytest.approx(0.5)
+    # Reading never lights the sleeping backlight.
+    assert ["brightnessctl", "--quiet", "set", "2"] not in commands.calls
+
+
+def test_get_brightness_is_unknown_for_external_or_failing_displays() -> None:
+    external = WaylandDisplayPower(display_output="HDMI-A-1", is_external=True)
+    assert external.get_brightness() is None
+
+    commands = _Commands(fail={"brightnessctl get"})
+    adapter = _backlight_adapter()
+    with patch("subprocess.run", side_effect=commands):
+        assert adapter.get_brightness() is None
+
+    garbage = _Commands(current="n/a\n")
+    with patch("subprocess.run", side_effect=garbage):
+        assert adapter.get_brightness() is None

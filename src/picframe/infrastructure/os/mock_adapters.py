@@ -32,6 +32,7 @@ class MockDisplayPower(IDisplayPower):
     def __init__(self) -> None:
         """Initialize the mock display power state."""
         self._is_on = True
+        self._brightness = 1.0
         logger.info("MockDisplayPower initialized.")
 
     def turn_on(self) -> None:
@@ -52,7 +53,12 @@ class MockDisplayPower(IDisplayPower):
 
     def set_brightness(self, value: float) -> None:
         """Simulate setting the display brightness."""
+        self._brightness = max(0.0, min(1.0, float(value)))
         logger.info(f"MockDisplayPower: Brightness set to {value:.2f}.")
+
+    def get_brightness(self) -> float | None:
+        """Report the last simulated brightness (full until one is set)."""
+        return self._brightness
 
     def is_on(self) -> bool:
         """

@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { Dock } from './dock'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { Dock, brightnessPercent, MIN_BRIGHTNESS_PERCENT } from './dock'
 import type { DockCallbacks } from './dock'
 import type { OverlayShellConfig, PluginEntry } from './types'
 
@@ -20,7 +20,8 @@ let dock: Dock
 const callbacks: DockCallbacks = {
   onVisiblePluginsChange: () => {},
   onOnScreenPluginsChange: () => {},
-  onAction: () => {}
+  onAction: () => {},
+  onBrightness: () => {}
 }
 
 beforeEach(() => {
@@ -700,5 +701,160 @@ describe('Dock media button', () => {
     apply({ media_types: 'all' })
     apply({ media_types: 'images' })
     expect(mediaButton()!.getAttribute('aria-label')).toBe('Showing: Photos only')
+  })
+})
+
+describe('Dock remove button', () => {
+  const actions: string[] = []
+  const originalOnAction = callbacks.onAction
+
+  beforeEach(() => {
+    actions.length = 0
+    callbacks.onAction = action => {
+      actions.push(action)
+    }
+  })
+
+  afterEach(() => {
+    callbacks.onAction = originalOnAction
+  })
+
+  function removeButton(): HTMLButtonElement {
+    return dockEl().querySelector<HTMLButtonElement>('[data-dock-role="trash_current"]')!
+  }
+
+  it('sits with the playback controls', () => {
+    apply()
+    expect(removeButton().previousElementSibling?.getAttribute('data-dock-role')).toBe('next')
+    expect(removeButton().getAttribute('aria-label')).toBe('Remove from frame')
+  })
+
+  it('asks before moving what is on screen to the recycle bin', () => {
+    apply()
+    removeButton().click()
+    expect(actions).toEqual([])
+    expect(dockRoot.querySelector('#pf-confirm-title')!.textContent).toBe(
+      'Remove this from the frame?'
+    )
+    dockRoot.querySelector<HTMLButtonElement>('.pf-confirm-ok')!.click()
+    expect(actions).toEqual(['trash_current'])
+  })
+
+  it('does nothing when cancelled', () => {
+    apply()
+    removeButton().click()
+    dockRoot.querySelector<HTMLButtonElement>('.pf-confirm-cancel')!.click()
+    expect(actions).toEqual([])
+  })
+})
+
+describe('Dock brightness slider', () => {
+  const sent: Array<number | null> = []
+  const originalOnBrightness = callbacks.onBrightness
+
+  beforeEach(() => {
+    sent.length = 0
+    callbacks.onBrightness = value => {
+      sent.push(value)
+    }
+  })
+
+  afterEach(() => {
+    callbacks.onBrightness = originalOnBrightness
+    vi.useRealTimers()
+  })
+
+  function brightnessButton(): HTMLButtonElement {
+    return dockEl().querySelector<HTMLButtonElement>('[data-dock-role="brightness"]')!
+  }
+
+  function slider(): HTMLInputElement | null {
+    return dockRoot.querySelector<HTMLInputElement>('.pf-brightness__slider')
+  }
+
+  it('sits with the system controls, before the system button', () => {
+    apply()
+    expect(brightnessButton().nextElementSibling?.classList.contains('pf-dock-danger')).toBe(true)
+  })
+
+  it('opens a slider and asks for the current level', () => {
+    apply()
+    brightnessButton().click()
+    expect(slider()).toBeTruthy()
+    expect(slider()!.min).toBe(String(MIN_BRIGHTNESS_PERCENT))
+    expect(sent).toEqual([null])
+    expect(brightnessButton().getAttribute('aria-expanded')).toBe('true')
+  })
+
+  it('moves the slider to the level the frame reports', () => {
+    apply()
+    brightnessButton().click()
+    dock.applyBrightness(0.42)
+    expect(slider()!.value).toBe('42')
+    expect(dockRoot.querySelector('.pf-brightness__value')!.textContent).toBe('42%')
+  })
+
+  it('never shows a level below the minimum', () => {
+    apply()
+    brightnessButton().click()
+    dock.applyBrightness(0.01)
+    expect(slider()!.value).toBe(String(MIN_BRIGHTNESS_PERCENT))
+  })
+
+  it('sends the level as the slider moves, at most every 150 ms, and the final value', () => {
+    vi.useFakeTimers()
+    apply()
+    brightnessButton().click()
+    sent.length = 0
+    const input = slider()!
+    for (const value of ['30', '31', '32']) {
+      input.value = value
+      input.dispatchEvent(new Event('input'))
+    }
+    expect(sent).toEqual([0.3])
+    vi.advanceTimersByTime(200)
+    expect(sent).toEqual([0.3, 0.32])
+    input.value = '50'
+    input.dispatchEvent(new Event('change'))
+    expect(sent).toEqual([0.3, 0.32, 0.5])
+  })
+
+  it('keeps a moved slider where the user put it when a late answer arrives', () => {
+    apply()
+    brightnessButton().click()
+    const input = slider()!
+    input.value = '70'
+    input.dispatchEvent(new Event('input'))
+    dock.applyBrightness(0.2)
+    expect(input.value).toBe('70')
+  })
+
+  it('closes on a second tap and on Escape', () => {
+    apply()
+    brightnessButton().click()
+    brightnessButton().click()
+    expect(slider()).toBeNull()
+    brightnessButton().click()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    expect(slider()).toBeNull()
+  })
+
+  it('keeps arrow keys away from the photo shortcuts while open', () => {
+    apply()
+    brightnessButton().click()
+    const seen: string[] = []
+    const listener = (e: KeyboardEvent) => seen.push(e.key)
+    window.addEventListener('keydown', listener)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    window.removeEventListener('keydown', listener)
+    expect(seen).toEqual([])
+  })
+})
+
+describe('brightnessPercent', () => {
+  it('rounds to whole percent within the slider range', () => {
+    expect(brightnessPercent(0.064)).toBe(6)
+    expect(brightnessPercent(0)).toBe(MIN_BRIGHTNESS_PERCENT)
+    expect(brightnessPercent(1.5)).toBe(100)
   })
 })

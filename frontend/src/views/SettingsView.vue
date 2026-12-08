@@ -27,6 +27,7 @@ import ToggleSwitch from '../components/settings/ToggleSwitch.vue'
 import TokenListEditor from '../components/settings/TokenListEditor.vue'
 import WifiSettingsSection from '../components/settings/WifiSettingsSection.vue'
 import UpdateSettingsSection from '../components/settings/UpdateSettingsSection.vue'
+import TimeZoneSettingsSection from '../components/settings/TimeZoneSettingsSection.vue'
 import ActionBar from '../components/ui/ActionBar.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
 import PageHeader from '../components/ui/PageHeader.vue'
@@ -1029,6 +1030,8 @@ function setBackgroundColor(event: Event) {
                 />
               </FieldRow>
             </SettingsSection>
+
+            <TimeZoneSettingsSection />
 
             <SettingsSection
               id="settings-viewer-text-clock"

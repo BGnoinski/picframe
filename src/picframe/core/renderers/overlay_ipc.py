@@ -47,6 +47,14 @@ MEDIA_TYPE_ACTIONS: dict[str, str] = {
     INPUT_ACTION_SHOW_IMAGES: "images",
     INPUT_ACTION_SHOW_VIDEOS: "videos",
 }
+# Dock remove button: move what is on screen to the Media page's recycle bin
+# and go to the next item. Confirmed in the shell first.
+INPUT_ACTION_TRASH_CURRENT = "trash_current"
+
+# Built-in plugin that shows the frame's web address as a QR code. The
+# renderer pushes it the address as ``picframe:data`` with this key.
+ADDRESS_PLUGIN_ID = "address"
+ADDRESS_DATA_KEY = "address"
 
 # Network requests the built-in Wi-Fi plugin may send through the shell bridge.
 # Only the plugin with this id is allowed to use the channel; requests from any
@@ -184,6 +192,31 @@ class SettingsResultCommand(OverlayIpcMessage):
     data: Any = None
     error: str = ""
     type: str = field(default="settings_result", init=False)
+
+
+@dataclass(frozen=True)
+class BrightnessResultCommand(OverlayIpcMessage):
+    """Tell the shell the display brightness (0.0-1.0), or None if unknown.
+
+    Answers a :class:`BrightnessRequestEvent` that asked for the level, so the
+    dock's brightness slider opens where the screen really is.
+    """
+
+    value: float | None = None
+    type: str = field(default="brightness_result", init=False)
+
+
+@dataclass(frozen=True)
+class PluginDataCommand(OverlayIpcMessage):
+    """Push a value to one plugin as ``picframe:data`` (``key`` = ``value``).
+
+    The shell caches it, so a panel opened later still gets the latest value.
+    """
+
+    plugin_id: str
+    key: str
+    value: Any = None
+    type: str = field(default="plugin_data", init=False)
 
 
 @dataclass(frozen=True)
@@ -332,6 +365,19 @@ class SettingsRequestEvent(OverlayIpcMessage):
     type: str = field(default="settings_request", init=False)
 
 
+@dataclass(frozen=True)
+class BrightnessRequestEvent(OverlayIpcMessage):
+    """The dock's brightness slider: set ``value`` (0.0-1.0), or read it.
+
+    ``value`` None asks for the current level; the renderer answers with a
+    :class:`BrightnessResultCommand`. A value sets the brightness and is not
+    answered, so a slider being dragged is never pulled back.
+    """
+
+    value: float | None = None
+    type: str = field(default="brightness_request", init=False)
+
+
 _COMMAND_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "set_opacity": SetOpacityCommand,
     "set_config": SetConfigCommand,
@@ -340,6 +386,8 @@ _COMMAND_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "playback_state_changed": PlaybackStateChangedCommand,
     "network_result": NetworkResultCommand,
     "settings_result": SettingsResultCommand,
+    "brightness_result": BrightnessResultCommand,
+    "plugin_data": PluginDataCommand,
     "shutdown": ShutdownCommand,
 }
 
@@ -351,6 +399,7 @@ _EVENT_TYPES: dict[str, type[OverlayIpcMessage]] = {
     "on_screen_plugins_changed": OnScreenPluginsChangedEvent,
     "network_request": NetworkRequestEvent,
     "settings_request": SettingsRequestEvent,
+    "brightness_request": BrightnessRequestEvent,
 }
 
 

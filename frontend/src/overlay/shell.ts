@@ -19,11 +19,13 @@
  */
 
 import {
+  registerApplyBrightness,
   registerApplyConfig,
   registerApplyMedia,
   registerApplyPlaybackState,
   registerApplyPluginData,
   sendAction,
+  sendBrightness,
   sendNetworkRequest,
   sendSettingsRequest,
   setOnScreenPlugins,
@@ -178,6 +180,11 @@ export class OverlayShell {
         // the dock-idle timer would keep counting down (#763 review).
         this.wake()
         if (action !== '__request_config') sendAction(action)
+      },
+      onBrightness: (value: number | null) => {
+        // Keep the dock up while the slider is in use.
+        this.wake()
+        sendBrightness(value)
       }
     })
 
@@ -231,6 +238,8 @@ export class OverlayShell {
     // the dock's Play/Pause icon + pause-pin stay in sync without the
     // cross-origin `/ws/state` WebSocket.
     registerApplyPlaybackState(state => this.applyPlaybackState(state))
+    // The worker answers the brightness slider's "what is it now" question.
+    registerApplyBrightness(value => this.dock.applyBrightness(value))
 
     const env = readEnv()
     if (env.wsPort) {

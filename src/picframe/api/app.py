@@ -78,6 +78,8 @@ from picframe.api.models import (
     StatusResponse,
     SystemErrorWebSocketMessage,
     SystemServiceStatusResponse,
+    TimeZoneRequest,
+    TimeZoneStatusResponse,
     UpdateSourceRequest,
     UpdateStartResponse,
     UpdateStatusResponse,
@@ -140,6 +142,12 @@ from picframe.self_update import (
 )
 from picframe.self_update import LOG_FILE as UPDATE_LOG_FILE
 from picframe.self_update import validate_source as validate_update_source
+from picframe.system_time import (
+    InvalidTimeZone,
+    TimeZoneError,
+    TimeZonePermissionError,
+    TimeZoneService,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -252,6 +260,7 @@ AUTH_PROTECTED_EXACT_PATHS = {
     "/api/system/shutdown",
     "/api/system/update",
     "/api/system/update/source",
+    "/api/system/timezone",
     # The dock-layout write carries placement prefs + write access and is only
     # relevant in Settings, so it stays Settings-protected (#758). The public
     # overlay plugin *list* (`/api/overlay/plugins`) remains open.
@@ -1319,6 +1328,8 @@ def create_app(
     network_manager: INetworkManager | None = None,
     media_ingest_service: MediaIngestService | None = None,
     display_power: IDisplayPower | None = None,
+    time_zone_service: TimeZoneService | None = None,
+    media_library: MediaLibraryService | None = None,
 ) -> FastAPI:
     """
     Create and configure the FastAPI application instance.
@@ -2981,11 +2992,56 @@ def create_app(
         return status
 
     # ------------------------------------------------------------------
+    # Time zone: the clock and the display schedule follow it
+    # ------------------------------------------------------------------
+    time_zone = time_zone_service or TimeZoneService()
+
+    @app.get(
+        "/api/system/timezone",
+        response_model=TimeZoneStatusResponse,
+        tags=["System"],
+        summary="Read the frame's time zone",
+        description="The current system time zone and every zone it can be set to.",
+        responses={503: {"model": APIErrorResponse}},
+    )
+    def api_timezone_status() -> dict[str, Any]:
+        try:
+            return time_zone.status()
+        except TimeZoneError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    @app.put(
+        "/api/system/timezone",
+        response_model=TimeZoneStatusResponse,
+        tags=["System"],
+        summary="Change the frame's time zone",
+        description=(
+            "Sets the system time zone with timedatectl. The clock and the display "
+            "schedule follow it from then on."
+        ),
+        responses={
+            400: {"model": APIErrorResponse},
+            403: {"model": APIErrorResponse},
+            503: {"model": APIErrorResponse},
+        },
+    )
+    def api_timezone_set(body: TimeZoneRequest) -> dict[str, Any]:
+        try:
+            time_zone.set(body.timezone)
+            return time_zone.status()
+        except InvalidTimeZone as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except TimeZonePermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except TimeZoneError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+    # ------------------------------------------------------------------
     # Media page: browse, view and delete what is on the frame
     # ------------------------------------------------------------------
-    media_library: MediaLibraryService | None = None
-    if config_repository is not None and media_repository is not None:
+    if media_library is None and config_repository is not None and media_repository is not None:
         media_library = MediaLibraryService(config_repository, media_repository)
+    if media_library is not None:
         try:
             media_library.purge_expired()
         except Exception as exc:

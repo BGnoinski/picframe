@@ -129,7 +129,7 @@ def test_copy_overlay_plugins_copies_builtins(tmp_path: Path) -> None:
     plugins_dest = bootstrapper.base_dir / "overlay-plugins"
     assert plugins_dest.is_dir()
     # The built-in plugins must be present with their manifest + entry.
-    for plugin_id in ("clock", "weather", "meta", "text", "wifi", "settings"):
+    for plugin_id in ("clock", "weather", "meta", "text", "wifi", "settings", "address"):
         assert (plugins_dest / plugin_id / "plugin.json").is_file(), plugin_id
         assert (plugins_dest / plugin_id / "index.html").is_file(), plugin_id
     # Files shared by several plugins (the on-screen keyboard) sit next to them.
@@ -181,8 +181,8 @@ def test_default_config_yaml_validates_through_app_config() -> None:
     assert config.viewer.mat_images is False
     assert config.overlay.enabled is True
     assert config.overlay.backend == "webkit"
-    assert config.overlay.enabled_plugins == ["clock", "meta", "wifi", "settings"]
-    assert config.overlay.visible_plugins == ["clock"]
+    assert config.overlay.enabled_plugins == ["clock", "meta", "wifi", "settings", "address"]
+    assert config.overlay.visible_plugins == ["clock", "address"]
     assert config.overlay.enabled_input_types == ["touch", "mouse", "keyboard"]
     assert config.overlay.idle_hide_seconds == 15.0
     assert config.overlay.plugin_config == {}

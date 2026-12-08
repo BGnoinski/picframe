@@ -111,6 +111,42 @@ def _caption_who_instead_of_name_v3(conn: sqlite3.Connection) -> None:
     )
 
 
+def _read_json_list(conn: sqlite3.Connection, key: str) -> list[Any] | None:
+    """Return the JSON list stored under ``key``, or None if absent or not a list."""
+    row = conn.execute("SELECT value FROM app_config WHERE key = ?", (key,)).fetchone()
+    if row is None or not isinstance(row[0], str):
+        return None
+    try:
+        value = json.loads(row[0])
+    except (TypeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, list) else None
+
+
+def _show_address_plugin_v4(conn: sqlite3.Connection) -> None:
+    """Turn on the new web address panel on frames set up before it existed.
+
+    The plugin is added to ``overlay.enabled_plugins`` and shown with the
+    other panels (``overlay.visible_plugins``). A frame that already lists it
+    in ``enabled_plugins`` made its own choice and is left alone; a frame with
+    no stored lists picks the defaults up from the bootstrapper instead.
+    """
+    enabled = _read_json_list(conn, "overlay.enabled_plugins")
+    if enabled is None or "address" in enabled:
+        return
+    conn.execute(
+        "UPDATE app_config SET value = ? WHERE key = ?",
+        (json.dumps([*enabled, "address"]), "overlay.enabled_plugins"),
+    )
+    visible = _read_json_list(conn, "overlay.visible_plugins")
+    if visible is not None and "address" not in visible:
+        conn.execute(
+            "UPDATE app_config SET value = ? WHERE key = ?",
+            (json.dumps([*visible, "address"]), "overlay.visible_plugins"),
+        )
+    logger.info("Turned on the web address panel.")
+
+
 # Define the initial schema migration for config.db3
 CONFIG_MIGRATIONS = [
     Migration(
@@ -134,6 +170,10 @@ CONFIG_MIGRATIONS = [
     Migration(
         version=3,
         up_script=_caption_who_instead_of_name_v3,
+    ),
+    Migration(
+        version=4,
+        up_script=_show_address_plugin_v4,
     ),
 ]
 
