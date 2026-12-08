@@ -15,6 +15,7 @@ from picframe.self_update import (
     STATE_UP_TO_DATE,
     UPDATE_UNIT_NAME,
     InstallLayout,
+    InvalidUpdateSource,
     SelfUpdateService,
     StatusStore,
     UpdateAlreadyRunning,
@@ -23,6 +24,7 @@ from picframe.self_update import (
     resolve_branch,
     same_commit,
     short_commit,
+    validate_source,
 )
 
 OLD = "02b21b8350000000000000000000000000000000"
@@ -72,6 +74,7 @@ def make_install(root: Path, marker: str = "old") -> InstallLayout:
     package = site / "picframe"
     (package / "html").mkdir(parents=True)
     (package / "code.py").write_text(marker)
+    (package / "self_update.py").write_text(marker)
     (package / "html" / "index.html").write_text(f"<p>{marker}</p>")
     dist = site / "picframe-1.0.dist-info"
     dist.mkdir()
@@ -344,3 +347,104 @@ def test_job_reports_failure_when_rollback_cannot_restart(tmp_path: Path) -> Non
     assert "may need attention" in harness.status()["message"]
     # Files are still put back even though the service did not come up.
     assert (harness.layout.package_dir / "code.py").read_text() == "old"
+
+
+def test_job_refuses_a_version_without_the_updater(tmp_path: Path) -> None:
+    """Installing a build that cannot update itself would strand the frame."""
+    harness = JobHarness(tmp_path)
+    harness.health_commit = "02b21b835"
+
+    def install_without_updater() -> None:
+        harness.install_new_files()
+        (harness.layout.package_dir / "self_update.py").unlink()
+
+    harness.runner.on_pip_install = install_without_updater
+
+    assert harness.job().run() == STATE_ROLLED_BACK
+    assert "does not include the updater" in harness.status()["message"]
+    assert (harness.layout.package_dir / "self_update.py").is_file()
+    assert (harness.layout.package_dir / "code.py").read_text() == "old"
+    # Stopped before touching the served web UI or restarting into the new code.
+    assert (harness.html_dir / "index.html").read_text() == "<p>served-old</p>"
+    assert len(harness.runner.commands_containing("restart")) == 1
+
+
+@pytest.mark.parametrize(
+    ("repo", "branch"),
+    [
+        ("https://github.com/helgeerbe/picframe.git", "main"),
+        ("https://github.com/BGnoinski/picframe", "frame/stable"),
+        ("  https://gitlab.example.com/me/frame.git ", " release-1.2 "),
+    ],
+)
+def test_validate_source_accepts_https_repos(repo: str, branch: str) -> None:
+    assert validate_source(repo, branch) == (repo.strip(), branch.strip())
+
+
+@pytest.mark.parametrize(
+    "repo",
+    [
+        "",
+        "http://github.com/helgeerbe/picframe.git",
+        "git@github.com:helgeerbe/picframe.git",
+        "ssh://github.com/helgeerbe/picframe.git",
+        "https://user:token@github.com/helgeerbe/picframe.git",
+        "https://github.com/helgeerbe/picframe.git@main",
+        "https://github.com/helgeerbe/picframe.git?x=1",
+        "https://github.com/helgeerbe/pic frame.git",
+        "https://github.com",
+        "--upload-pack=evil",
+    ],
+)
+def test_validate_source_rejects_bad_repos(repo: str) -> None:
+    with pytest.raises(InvalidUpdateSource, match="https://"):
+        validate_source(repo, "main")
+
+
+@pytest.mark.parametrize(
+    "branch",
+    ["", "-main", "/main", "main/", "a..b", "a//b", "main.lock", "ma in", "main;rm", ".hidden"],
+)
+def test_validate_source_rejects_bad_branches(branch: str) -> None:
+    with pytest.raises(InvalidUpdateSource, match="not a valid branch"):
+        validate_source("https://github.com/helgeerbe/picframe.git", branch)
+
+
+def test_set_source_switches_after_finding_the_branch(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    upstream = "https://github.com/helgeerbe/picframe.git"
+    runner.ls_remote = (0, f"{NEW}\trefs/heads/main\n")
+    svc = service(tmp_path, runner)
+
+    assert svc.set_source(f" {upstream} ", "main") == NEW
+
+    assert (svc.repo_url, svc.branch) == (upstream, "main")
+    assert ["git", "ls-remote", upstream, "refs/heads/main"] in runner.calls
+    result = svc.check()
+    assert result["repo_url"] == upstream
+    assert result["branch"] == "main"
+    assert result["default_branch"] == "frame/stable"
+    assert result["default_repo_url"].startswith("https://")
+
+
+def test_set_source_keeps_the_old_source_when_the_branch_is_missing(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    runner.ls_remote = (0, "")
+    svc = service(tmp_path, runner)
+
+    with pytest.raises(UpdateError, match="not found"):
+        svc.set_source("https://github.com/helgeerbe/picframe.git", "nope")
+
+    assert (svc.repo_url, svc.branch) == (REPO, BRANCH)
+
+
+def test_set_source_refuses_while_an_update_runs(tmp_path: Path) -> None:
+    runner = FakeRunner()
+    runner.unit_state = "active"
+    svc = service(tmp_path, runner)
+
+    with pytest.raises(UpdateAlreadyRunning):
+        svc.set_source("https://github.com/helgeerbe/picframe.git", "main")
+
+    assert not runner.commands_containing("ls-remote")
+    assert (svc.repo_url, svc.branch) == (REPO, BRANCH)

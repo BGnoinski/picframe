@@ -1,5 +1,58 @@
 import { describe, expect, it } from 'vitest'
-import { isUpdateRunning, shortCommit, updateOutcomeTone } from './update'
+import {
+  isDefaultSource,
+  isUpdateRunning,
+  repoLabel,
+  shortCommit,
+  updateOutcomeTone
+} from './update'
+
+describe('repoLabel', () => {
+  it('drops the scheme, .git and trailing slashes', () => {
+    expect(repoLabel('https://github.com/BGnoinski/picframe.git')).toBe(
+      'github.com/BGnoinski/picframe'
+    )
+    expect(repoLabel(' https://github.com/helgeerbe/picframe/ ')).toBe(
+      'github.com/helgeerbe/picframe'
+    )
+    expect(repoLabel('')).toBe('')
+    expect(repoLabel(null)).toBe('')
+  })
+})
+
+describe('isDefaultSource', () => {
+  const defaults = {
+    default_repo_url: 'https://github.com/BGnoinski/picframe.git',
+    default_branch: 'frame/stable'
+  }
+
+  it('treats the same repo written differently as the default', () => {
+    expect(
+      isDefaultSource({
+        ...defaults,
+        repo_url: 'https://github.com/bgnoinski/picframe',
+        branch: 'frame/stable'
+      })
+    ).toBe(true)
+  })
+
+  it('is false for another repo or branch', () => {
+    expect(
+      isDefaultSource({
+        ...defaults,
+        repo_url: 'https://github.com/helgeerbe/picframe.git',
+        branch: 'frame/stable'
+      })
+    ).toBe(false)
+    expect(
+      isDefaultSource({
+        ...defaults,
+        repo_url: defaults.default_repo_url,
+        branch: 'main'
+      })
+    ).toBe(false)
+  })
+})
 
 describe('isUpdateRunning', () => {
   it('is true only while a job is working', () => {

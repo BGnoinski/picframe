@@ -19,7 +19,9 @@ The job:
    backup folder;
 3. installs the commit with pip (only the picframe package is reinstalled; a
    new dependency is installed only if ``pip check`` reports one missing);
-4. replaces the served web UI with the one from the new package;
+4. checks the new package still ships this updater, so an update can never
+   leave the frame unable to update again, then replaces the served web UI
+   with the one from the new package;
 5. restarts picframe and waits for ``/health`` to report the new commit;
 6. on any failure in 3-5, puts the backup back and restarts picframe again.
 
@@ -44,6 +46,7 @@ import subprocess
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
@@ -104,6 +107,50 @@ class UpdateError(Exception):
 
 class UpdateAlreadyRunning(UpdateError):
     """Another update job is still running."""
+
+
+class InvalidUpdateSource(UpdateError):
+    """The repository address or branch name is not acceptable."""
+
+
+_BRANCH_CHARS = frozenset(
+    "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._/-"
+)
+
+
+def validate_source(repo_url: str, branch: str) -> tuple[str, str]:
+    """Check an update source and return it trimmed.
+
+    Only https addresses without credentials are accepted: the frame has no
+    ssh keys, and both values end up on the git and pip command lines, so
+    nothing may look like an option or carry pip's ``@`` revision marker.
+    """
+    repo = (repo_url or "").strip()
+    name = (branch or "").strip()
+    parsed = urllib.parse.urlsplit(repo)
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or not parsed.path.strip("/")
+        or parsed.query
+        or parsed.fragment
+        or "@" in repo
+        or any(char.isspace() for char in repo)
+    ):
+        raise InvalidUpdateSource(
+            "The repository must be an https:// address such as "
+            "https://github.com/owner/picframe.git."
+        )
+    if (
+        not name
+        or not set(name) <= _BRANCH_CHARS
+        or name.startswith(("-", "/", "."))
+        or name.endswith(("/", ".", ".lock"))
+        or ".." in name
+        or "//" in name
+    ):
+        raise InvalidUpdateSource(f"'{name}' is not a valid branch name.")
+    return repo, name
 
 
 def run_command(cmd: Sequence[str], timeout: float) -> tuple[int, str]:
@@ -262,6 +309,25 @@ class SelfUpdateService:
     def branch(self) -> str:
         return self._branch
 
+    @property
+    def repo_url(self) -> str:
+        return self._repo_url
+
+    def set_source(self, repo_url: str, branch: str) -> str:
+        """Switch to another repository or branch, after checking it exists.
+
+        Returns the commit the branch points at. Nothing changes when the
+        source is invalid, unreachable or an update is running.
+        """
+        repo, name = validate_source(repo_url, branch)
+        if self._job_unit_running():
+            raise UpdateAlreadyRunning("Wait for the running update to finish.")
+        latest = resolve_branch(self._runner, repo, name)
+        self._repo_url = repo
+        self._branch = name
+        logger.info("Update source set to %s branch %s", repo, name)
+        return latest
+
     def unsupported_reason(self) -> str | None:
         """Why this install cannot update itself, or None if it can."""
         if self._layout is None:
@@ -303,7 +369,10 @@ class SelfUpdateService:
         return {
             "current_version": version,
             "current_commit": commit,
+            "repo_url": self._repo_url,
             "branch": self._branch,
+            "default_repo_url": DEFAULT_REPO_URL,
+            "default_branch": DEFAULT_BRANCH,
             "latest_commit": latest,
             "update_available": bool(latest) and not same_commit(latest, commit),
             "check_error": check_error,
@@ -442,6 +511,7 @@ class UpdateJob:
         try:
             self._set(STATE_INSTALLING, "Downloading and installing")
             self._install(target)
+            self._require_updater(self._layout)
             self._replace_html(self._layout)
             self._set(STATE_RESTARTING, "Restarting picframe")
             self._restart()
@@ -481,6 +551,15 @@ class UpdateJob:
         logger.info("%s", output.strip()[-4000:])
         if code != 0:
             raise UpdateError(f"pip failed (exit {code}): {output.strip()[-300:]}")
+
+    def _require_updater(self, layout: InstallLayout) -> None:
+        # A version without this module would strand the frame: nobody could
+        # press Update again to get off it.
+        if not (layout.package_dir / "self_update.py").is_file():
+            raise UpdateError(
+                "The new version does not include the updater, so the frame "
+                "could not be updated from Settings again. Kept the current version."
+            )
 
     def _replace_html(self, layout: InstallLayout) -> None:
         source = layout.package_dir / "html"

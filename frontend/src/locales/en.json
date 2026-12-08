@@ -627,6 +627,18 @@
         "up_to_date": "Already up to date",
         "rolled_back": "Update undone",
         "failed": "Update failed"
+      },
+      "source": {
+        "label": "Updates from",
+        "branch": "branch {branch}",
+        "default": "default",
+        "change": "Change",
+        "hint": "Pick the GitHub repository and branch this frame installs updates from. The frame installs whatever is on that branch, so only use a source you trust. It is checked before it is saved.",
+        "repoLabel": "Repository address (https)",
+        "branchLabel": "Branch",
+        "save": "Check and save",
+        "useDefault": "Use default",
+        "saveFailed": "Could not change where updates come from."
       }
     }
   },

@@ -175,11 +175,78 @@ def test_update_start_refuses_on_unsupported_install(tmp_path: Path) -> None:
     assert response.status_code == 503
 
 
+def test_update_source_change_is_checked_and_saved(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import picframe.self_update as self_update_module
+
+    looked_up: list[tuple[str, str]] = []
+
+    def fake_resolve(runner: Any, repo_url: str, branch: str) -> str:
+        looked_up.append((repo_url, branch))
+        return "abcdef1230000000000000000000000000000000"
+
+    monkeypatch.setattr(self_update_module, "resolve_branch", fake_resolve)
+    library = _LibraryFixture(tmp_path)
+    upstream = "https://github.com/helgeerbe/picframe.git"
+
+    response = library.client.put(
+        "/api/system/update/source", json={"repo_url": upstream, "branch": "main"}
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["repo_url"] == upstream
+    assert body["branch"] == "main"
+    assert body["default_branch"] == "frame/stable"
+    assert body["latest_commit"] == "abcdef1230000000000000000000000000000000"
+    assert (upstream, "main") in looked_up
+    library.config.set_app_config.assert_any_call("update.repo_url", upstream)
+    library.config.set_app_config.assert_any_call("update.branch", "main")
+
+
+def test_update_source_rejects_bad_or_missing_sources(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import picframe.self_update as self_update_module
+    from picframe.self_update import UpdateError
+
+    def missing_branch(runner: Any, repo_url: str, branch: str) -> str:
+        raise UpdateError(f"Branch {branch} was not found in {repo_url}")
+
+    monkeypatch.setattr(self_update_module, "resolve_branch", missing_branch)
+    library = _LibraryFixture(tmp_path)
+
+    bad = library.client.put(
+        "/api/system/update/source",
+        json={"repo_url": "git@github.com:helgeerbe/picframe.git", "branch": "main"},
+    )
+    missing = library.client.put(
+        "/api/system/update/source",
+        json={"repo_url": "https://github.com/helgeerbe/picframe.git", "branch": "nope"},
+    )
+
+    assert bad.status_code == 400
+    assert "https://" in bad.json()["detail"]
+    assert missing.status_code == 502
+    assert "not found" in missing.json()["detail"]
+    library.config.set_app_config.assert_not_called()
+    status = library.client.get("/api/system/update?check_remote=false").json()
+    assert status["branch"] == "frame/stable"
+
+
 def test_update_routes_require_settings_password(tmp_path: Path) -> None:
     library = _LibraryFixture(tmp_path, auth_scope="settings")
 
     assert library.client.get("/api/system/update?check_remote=false").status_code == 401
     assert library.client.post("/api/system/update").status_code == 401
+    assert (
+        library.client.put(
+            "/api/system/update/source",
+            json={"repo_url": "https://github.com/helgeerbe/picframe.git", "branch": "main"},
+        ).status_code
+        == 401
+    )
     assert (
         library.client.get(
             "/api/system/update?check_remote=false", headers=basic_auth()
@@ -3284,6 +3351,7 @@ class _LibraryFixture:
         self.cache_dir = tmp_path / "frame-cache"
         self.media_repo = SQLiteMediaRepository(":memory:")
         config = media_config_repo(self.pic_dir)
+        self.config = config
         base_lookup = config.get_app_config.side_effect
         overrides = {"model.deleted_pictures": str(self.bin_dir)}
         config.get_app_config.side_effect = lambda key, default=None: overrides.get(

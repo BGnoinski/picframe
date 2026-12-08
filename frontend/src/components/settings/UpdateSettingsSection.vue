@@ -8,7 +8,9 @@ import StatusBanner from '../ui/StatusBanner.vue'
 import SettingsSection from './SettingsSection.vue'
 import { getApiErrorMessage } from '../../utils/errors'
 import {
+  isDefaultSource,
   isUpdateRunning,
+  repoLabel,
   shortCommit,
   updateOutcomeTone,
   type UpdateStatus
@@ -29,6 +31,43 @@ const startError = ref('')
 const serverRestarting = ref(false)
 const commitWhenStarted = ref('')
 let pollTimer: number | undefined
+
+// Where updates come from (repository + branch).
+const editingSource = ref(false)
+const sourceRepo = ref('')
+const sourceBranch = ref('')
+const savingSource = ref(false)
+const sourceError = ref('')
+const usingDefaultSource = computed(() => (status.value ? isDefaultSource(status.value) : true))
+
+function openSourceEditor() {
+  sourceRepo.value = status.value?.repo_url ?? ''
+  sourceBranch.value = status.value?.branch ?? ''
+  sourceError.value = ''
+  editingSource.value = true
+}
+
+function fillDefaultSource() {
+  sourceRepo.value = status.value?.default_repo_url ?? ''
+  sourceBranch.value = status.value?.default_branch ?? ''
+}
+
+async function saveSource() {
+  savingSource.value = true
+  sourceError.value = ''
+  try {
+    const response = await axios.put<UpdateStatus>(`${apiBase}/system/update/source`, {
+      repo_url: sourceRepo.value.trim(),
+      branch: sourceBranch.value.trim()
+    })
+    status.value = response.data
+    editingSource.value = false
+  } catch (error) {
+    sourceError.value = getApiErrorMessage(error, t('settings.updates.source.saveFailed'))
+  } finally {
+    savingSource.value = false
+  }
+}
 
 const jobState = computed(() => status.value?.job?.state ?? null)
 const running = computed(() => isUpdateRunning(jobState.value) || serverRestarting.value)
@@ -144,7 +183,96 @@ onBeforeUnmount(() => {
             <template v-else>-</template>
           </dd>
         </div>
+        <div class="flex items-start justify-between gap-3 px-4 py-3">
+          <dt class="text-gray-500 dark:text-gray-400">{{ t('settings.updates.source.label') }}</dt>
+          <dd class="min-w-0 text-right text-gray-900 dark:text-gray-100">
+            <span class="block break-all font-medium">{{ repoLabel(status.repo_url) }}</span>
+            <span class="block text-xs text-gray-500 dark:text-gray-400">
+              {{ t('settings.updates.source.branch', { branch: status.branch }) }}
+              <template v-if="usingDefaultSource">
+                ({{ t('settings.updates.source.default') }})
+              </template>
+            </span>
+            <button
+              v-if="!editingSource"
+              type="button"
+              class="mt-1 text-xs font-semibold text-indigo-600 hover:text-indigo-500 disabled:opacity-50 dark:text-indigo-400"
+              :disabled="running"
+              @click="openSourceEditor"
+            >
+              {{ t('settings.updates.source.change') }}
+            </button>
+          </dd>
+        </div>
       </dl>
+
+      <form
+        v-if="status && editingSource"
+        class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-gray-700"
+        @submit.prevent="saveSource"
+      >
+        <p class="text-sm text-gray-600 dark:text-gray-300">
+          {{ t('settings.updates.source.hint') }}
+        </p>
+        <label class="block text-sm">
+          <span class="font-medium text-gray-700 dark:text-gray-200">{{
+            t('settings.updates.source.repoLabel')
+          }}</span>
+          <input
+            v-model="sourceRepo"
+            type="url"
+            inputmode="url"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            placeholder="https://github.com/owner/picframe.git"
+            class="mt-1 block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          />
+        </label>
+        <label class="block text-sm">
+          <span class="font-medium text-gray-700 dark:text-gray-200">{{
+            t('settings.updates.source.branchLabel')
+          }}</span>
+          <input
+            v-model="sourceBranch"
+            type="text"
+            autocapitalize="off"
+            autocomplete="off"
+            spellcheck="false"
+            required
+            placeholder="main"
+            class="mt-1 block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+          />
+        </label>
+        <StatusBanner v-if="sourceError" tone="danger" :message="sourceError" />
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            class="inline-flex items-center rounded-lg bg-indigo-600 px-3 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
+            :disabled="savingSource || running"
+          >
+            <ArrowPathIcon v-if="savingSource" class="mr-2 h-4 w-4 animate-spin" />
+            {{ t('settings.updates.source.save') }}
+          </button>
+          <button
+            type="button"
+            class="rounded-lg border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+            :disabled="savingSource"
+            @click="fillDefaultSource"
+          >
+            {{ t('settings.updates.source.useDefault') }}
+          </button>
+          <button
+            type="button"
+            class="rounded-lg px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+            :disabled="savingSource"
+            @click="editingSource = false"
+          >
+            {{ t('settings.updates.cancel') }}
+          </button>
+        </div>
+      </form>
 
       <p v-if="status?.check_error" class="text-xs text-gray-500 dark:text-gray-400">
         {{ status.check_error }}

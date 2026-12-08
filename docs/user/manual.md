@@ -587,14 +587,28 @@ password, like the Settings and Logs pages, because they can delete files.
 update branch, and has an **Update now** button. Nothing updates on its own:
 the frame only installs when someone presses the button.
 
-The update branch is `frame/stable` of `https://github.com/BGnoinski/picframe`
-(override with the `update.branch` and `update.repo_url` config keys). Work
-lands on `frame/main` first; publish it to frames by moving `frame/stable`
-forward:
+By default the frame updates from the `frame/stable` branch of
+`https://github.com/BGnoinski/picframe`. Work lands on `frame/main` first;
+publish it to frames by moving `frame/stable` forward:
 
 ```bash
 git push origin frame/main:frame/stable
 ```
+
+To update from somewhere else, for example the upstream project once these
+changes are merged there, press **Change** next to **Updates from** and enter
+the repository address and branch. Only `https://` addresses without a user
+name or token are accepted. The branch is looked up with `git ls-remote`
+before anything is saved, so a typo is reported straight away instead of on
+the next update. **Use default** fills the fields with the source the frame
+shipped with. The choice is stored in the `update.repo_url` and `update.branch`
+config keys; an invalid saved value is ignored in favour of the default.
+
+The frame installs whatever is on that branch, so only point it at a source
+you trust. A version that does not include the updater
+(`picframe/self_update.py`) is refused and rolled back before the restart,
+because installing it would leave the frame with no Update button to get off
+it again.
 
 Pressing **Update now** starts a background job in its own systemd unit
 (`picframe-update.service`, via `sudo -n systemd-run`), so it survives the
@@ -619,7 +633,8 @@ to pick up the new web UI; it offers a button for that.
 Requirements: picframe installed as a normal package in a virtualenv (not an
 editable development checkout), `git`, and passwordless sudo for the picframe
 user to run `systemd-run` and `systemctl restart picframe.service`. The Updates
-API (`/api/system/update`) is protected by the Settings password. `/health` is
+API (`/api/system/update` and `/api/system/update/source`) is protected by the
+Settings password. `/health` is
 public under every Basic Auth scope (it reports the running version and
 commit) so the update job can check the restart.
 

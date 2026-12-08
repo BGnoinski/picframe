@@ -627,6 +627,18 @@
         "up_to_date": "Bereits aktuell",
         "rolled_back": "Update rueckgaengig gemacht",
         "failed": "Update fehlgeschlagen"
+      },
+      "source": {
+        "label": "Updates von",
+        "branch": "Branch {branch}",
+        "default": "Standard",
+        "change": "Aendern",
+        "hint": "Waehle das GitHub-Repository und den Branch, von dem dieser Bilderrahmen Updates installiert. Der Bilderrahmen installiert alles, was auf diesem Branch liegt, also nutze nur eine vertrauenswuerdige Quelle. Sie wird vor dem Speichern geprueft.",
+        "repoLabel": "Repository-Adresse (https)",
+        "branchLabel": "Branch",
+        "save": "Pruefen und speichern",
+        "useDefault": "Standard verwenden",
+        "saveFailed": "Die Update-Quelle konnte nicht geaendert werden."
       }
     }
   },

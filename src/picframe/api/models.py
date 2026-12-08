@@ -49,7 +49,10 @@ class UpdateStatusResponse(BaseModel):
 
     current_version: str
     current_commit: str
+    repo_url: str = Field(default="", description="Repository updates come from.")
     branch: str
+    default_repo_url: str = ""
+    default_branch: str = ""
     latest_commit: str | None = None
     update_available: bool = False
     check_error: str | None = None
@@ -57,6 +60,15 @@ class UpdateStatusResponse(BaseModel):
     unsupported_reason: str | None = None
     job: UpdateJobDTO = Field(default_factory=UpdateJobDTO)
     log_tail: str = Field(default="", description="The end of the last update's log.")
+
+
+class UpdateSourceRequest(BaseModel):
+    """Where updates come from."""
+
+    repo_url: str = Field(
+        max_length=300, examples=["https://github.com/helgeerbe/picframe.git"]
+    )
+    branch: str = Field(max_length=200, examples=["main"])
 
 
 class UpdateStartResponse(BaseModel):

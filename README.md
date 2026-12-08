@@ -47,7 +47,8 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - browse everything on the frame on the Media page, see details, and delete
     to a recycle bin that keeps files for 30 days
   - update the frame software from GitHub with one button (Settings > Updates),
-    with automatic rollback if the new version does not start
+    from a repository and branch you choose, with automatic rollback if the new
+    version does not start
   - drop files into an incoming directory and they are moved into the library
   - videos the board cannot hardware decode are transcoded in the background
   - HDR phone video is tone mapped to SDR; transcoding backs off when the CPU is hot

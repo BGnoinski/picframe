@@ -25,7 +25,10 @@ export interface UpdateJob {
 export interface UpdateStatus {
   current_version: string
   current_commit: string
+  repo_url: string
   branch: string
+  default_repo_url: string
+  default_branch: string
   latest_commit: string | null
   update_available: boolean
   check_error: string | null
@@ -65,6 +68,26 @@ export function updateOutcomeTone(
     default:
       return null
   }
+}
+
+/** A repository address shortened for display: "github.com/owner/picframe". */
+export function repoLabel(url: string | null | undefined): string {
+  if (!url) return ''
+  return url
+    .trim()
+    .replace(/^https:\/\//i, '')
+    .replace(/\.git$/i, '')
+    .replace(/\/+$/, '')
+}
+
+/** True when the frame updates from the source it shipped with. */
+export function isDefaultSource(
+  status: Pick<UpdateStatus, 'repo_url' | 'branch' | 'default_repo_url' | 'default_branch'>
+): boolean {
+  return (
+    repoLabel(status.repo_url).toLowerCase() === repoLabel(status.default_repo_url).toLowerCase() &&
+    status.branch === status.default_branch
+  )
 }
 
 /** First nine characters of a commit id, without setuptools-scm's "g" prefix. */

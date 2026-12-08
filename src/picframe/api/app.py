@@ -78,6 +78,7 @@ from picframe.api.models import (
     StatusResponse,
     SystemErrorWebSocketMessage,
     SystemServiceStatusResponse,
+    UpdateSourceRequest,
     UpdateStartResponse,
     UpdateStatusResponse,
     WebSocketCommandMessage,
@@ -131,12 +132,14 @@ from picframe.core.utils.thumbnails import (
 from picframe.self_update import (
     DEFAULT_BRANCH,
     DEFAULT_REPO_URL,
+    InvalidUpdateSource,
     SelfUpdateService,
     UpdateAlreadyRunning,
     UpdateError,
     installed_version,
 )
 from picframe.self_update import LOG_FILE as UPDATE_LOG_FILE
+from picframe.self_update import validate_source as validate_update_source
 
 logger = logging.getLogger(__name__)
 
@@ -248,6 +251,7 @@ AUTH_PROTECTED_EXACT_PATHS = {
     "/api/system/service-status",
     "/api/system/shutdown",
     "/api/system/update",
+    "/api/system/update/source",
     # The dock-layout write carries placement prefs + write access and is only
     # relevant in Settings, so it stays Settings-protected (#758). The public
     # overlay plugin *list* (`/api/overlay/plugins`) remains open.
@@ -2880,6 +2884,11 @@ def create_app(
     if config_repository is not None:
         update_branch = str(config_repository.get_app_config("update.branch", update_branch))
         update_repo = str(config_repository.get_app_config("update.repo_url", update_repo))
+        try:
+            update_repo, update_branch = validate_update_source(update_repo, update_branch)
+        except InvalidUpdateSource as exc:
+            logger.error("Ignoring the saved update source: %s", exc)
+            update_repo, update_branch = DEFAULT_REPO_URL, DEFAULT_BRANCH
     self_update = SelfUpdateService(
         state_dir=update_state_dir,
         html_dir=Path(html_dir).expanduser(),
@@ -2938,6 +2947,38 @@ def create_app(
         except UpdateError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return {"status": "started"}
+
+    @app.put(
+        "/api/system/update/source",
+        response_model=UpdateStatusResponse,
+        tags=["System"],
+        summary="Change where updates come from",
+        description=(
+            "Sets the repository (https only) and branch the frame updates from. "
+            "The branch is looked up with git ls-remote first; nothing is saved if "
+            "it cannot be found."
+        ),
+        responses={
+            400: {"model": APIErrorResponse},
+            409: {"model": APIErrorResponse},
+            502: {"model": APIErrorResponse},
+        },
+    )
+    def api_update_source(body: UpdateSourceRequest) -> dict[str, Any]:
+        try:
+            self_update.set_source(body.repo_url, body.branch)
+        except InvalidUpdateSource as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        except UpdateAlreadyRunning as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except UpdateError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        if config_repository is not None:
+            config_repository.set_app_config("update.repo_url", self_update.repo_url)
+            config_repository.set_app_config("update.branch", self_update.branch)
+        status = self_update.check(check_remote=True)
+        status["log_tail"] = update_log_tail()
+        return status
 
     # ------------------------------------------------------------------
     # Media page: browse, view and delete what is on the frame
