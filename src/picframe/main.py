@@ -321,6 +321,7 @@ def run_picframe(
         media_ingest_service=media_ingest_service,
         network_manager=hal_adapters.network_manager,
         auth_store=auth_store,
+        display_power=hal_adapters.display_power,
     )
     web_server = WebServer(app, port=port)
 

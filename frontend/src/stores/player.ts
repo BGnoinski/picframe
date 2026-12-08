@@ -101,6 +101,10 @@ export const usePlayerStore = defineStore('player', () => {
           if (data.state === 'PLAYING' && systemError.value?.code === 'invalid_renderer_config') {
             systemError.value = null
           }
+        } else if (data.type === 'DisplayPowerEvent') {
+          if (typeof data.power_on === 'boolean') {
+            isDisplayOn.value = data.power_on
+          }
         } else if (data.type === 'SystemErrorEvent') {
           systemError.value = {
             message: data.message,

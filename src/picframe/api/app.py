@@ -88,6 +88,7 @@ from picframe.core.events.dto import (
     Command,
     CommandEvent,
     CurrentMediaChangedEvent,
+    DisplayPowerEvent,
     OverlayConfigChangedEvent,
     OverlayVisibilityChangedEvent,
     StateEvent,
@@ -107,7 +108,12 @@ from picframe.core.models.playlist import (
     PlaylistCriteria,
     normalize_media_types,
 )
-from picframe.core.ports import INetworkManager, IOverlayController, ISystemManager
+from picframe.core.ports import (
+    IDisplayPower,
+    INetworkManager,
+    IOverlayController,
+    ISystemManager,
+)
 from picframe.core.repositories.interfaces import IConfigRepository, IMediaRepository
 from picframe.core.services.basic_auth import AUTH_COOKIE_NAME, BasicAuthStore
 from picframe.core.services.locale_utils import language_from_locale
@@ -1288,6 +1294,11 @@ def _is_cross_site_request(request: Request) -> bool:
     return origin_host is None or origin_host != request_host
 
 
+def display_power_websocket_message(power_on: bool) -> str:
+    """Serialize the display power state for the WebSocket clients."""
+    return json.dumps({"type": "DisplayPowerEvent", "power_on": bool(power_on)})
+
+
 def create_app(
     cors_allowed_origins: list[str],
     event_publisher: IEventPublisher | None = None,
@@ -1303,6 +1314,7 @@ def create_app(
     overlay_controller: IOverlayController | None = None,
     network_manager: INetworkManager | None = None,
     media_ingest_service: MediaIngestService | None = None,
+    display_power: IDisplayPower | None = None,
 ) -> FastAPI:
     """
     Create and configure the FastAPI application instance.
@@ -1562,8 +1574,18 @@ def create_app(
             msg = overlay_visibility_websocket_message(event)
             loop.call_soon_threadsafe(send_queue.put_nowait, msg)
 
+        def handle_display_power(event: DisplayPowerEvent) -> None:
+            msg = display_power_websocket_message(event.power_on)
+            loop.call_soon_threadsafe(send_queue.put_nowait, msg)
+
+        # Tell the client whether the screen is on right away: the Remote page
+        # otherwise assumes it is and its power button starts out inverted.
+        if display_power is not None:
+            send_queue.put_nowait(display_power_websocket_message(display_power.is_on()))
+
         if event_subscriber:
             event_subscriber.subscribe(CurrentMediaChangedEvent, handle_media_changed)
+            event_subscriber.subscribe(DisplayPowerEvent, handle_display_power)
             event_subscriber.subscribe(StateEvent, handle_state_changed)
             event_subscriber.subscribe(OverlayConfigChangedEvent, handle_overlay_config_changed)
             event_subscriber.subscribe(
@@ -1712,6 +1734,7 @@ def create_app(
         finally:
             if event_subscriber:
                 event_subscriber.unsubscribe(CurrentMediaChangedEvent, handle_media_changed)
+                event_subscriber.unsubscribe(DisplayPowerEvent, handle_display_power)
                 event_subscriber.unsubscribe(StateEvent, handle_state_changed)
                 event_subscriber.unsubscribe(
                     OverlayConfigChangedEvent, handle_overlay_config_changed

@@ -2738,6 +2738,101 @@ def test_websocket_state_pushes_overlay_visibility_event() -> None:
     assert payload["on_screen_plugins"] == ["clock", "weather"]
 
 
+class _FakeDisplayPower:
+    def __init__(self, on: bool) -> None:
+        self.on = on
+
+    def is_on(self) -> bool:
+        return self.on
+
+
+def _drive_state_websocket(app: Any, on_accept: Any, wanted: int) -> list[dict[str, Any]]:
+    """Run /ws/state by hand until ``wanted`` messages were sent, then disconnect."""
+    captured: list[dict[str, Any]] = []
+
+    async def drive() -> None:
+        incoming: asyncio.Queue[dict[str, Any]] = asyncio.Queue()
+        await incoming.put({"type": "websocket.connect"})
+
+        async def receive() -> dict[str, Any]:
+            return await incoming.get()
+
+        async def send(message: dict[str, Any]) -> None:
+            if message["type"] == "websocket.accept":
+                asyncio.get_running_loop().call_soon(on_accept)
+            elif message["type"] == "websocket.send":
+                captured.append(message)
+                if len(captured) >= wanted:
+                    await incoming.put({"type": "websocket.disconnect", "code": 1000})
+
+        scope: dict[str, Any] = {
+            "type": "websocket",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "path": "/ws/state",
+            "raw_path": b"/ws/state",
+            "query_string": b"",
+            "headers": [],
+            "subprotocols": [],
+            "root_path": "",
+            "client": ("testclient", 12345),
+            "server": ("testserver", 80),
+            "app": app,
+        }
+        try:
+            await asyncio.wait_for(app(scope, receive, send), timeout=5)
+        except WebSocketDisconnect:
+            pass
+
+    asyncio.run(drive())
+    return captured
+
+
+def test_display_power_websocket_message() -> None:
+    from picframe.api.app import display_power_websocket_message
+
+    assert json.loads(display_power_websocket_message(False)) == {
+        "type": "DisplayPowerEvent",
+        "power_on": False,
+    }
+
+
+def test_websocket_state_reports_display_off_on_connect() -> None:
+    """A browser that connects while the screen is off is told so straight away,
+    so the Remote power button turns it on with one press."""
+    app = create_app(
+        cors_allowed_origins=["*"],
+        event_subscriber=_FakeEventSubscriber(),
+        display_power=_FakeDisplayPower(on=False),
+    )
+
+    captured = _drive_state_websocket(app, lambda: None, wanted=1)
+
+    assert json.loads(captured[0]["text"]) == {"type": "DisplayPowerEvent", "power_on": False}
+
+
+def test_websocket_state_pushes_display_power_changes() -> None:
+    from picframe.core.events.dto import DisplayPowerEvent
+
+    subscriber = _FakeEventSubscriber()
+    app = create_app(
+        cors_allowed_origins=["*"],
+        event_subscriber=subscriber,
+        display_power=_FakeDisplayPower(on=True),
+    )
+
+    def turn_off() -> None:
+        subscriber.callbacks[DisplayPowerEvent][-1](DisplayPowerEvent(power_on=False))
+
+    captured = _drive_state_websocket(app, turn_off, wanted=2)
+
+    payloads = [json.loads(m["text"]) for m in captured]
+    assert payloads == [
+        {"type": "DisplayPowerEvent", "power_on": True},
+        {"type": "DisplayPowerEvent", "power_on": False},
+    ]
+
+
 def test_websocket_state_dispatches_restart_playlist_command() -> None:
     """Drive the /ws/state ASGI endpoint by hand (httpx has no ws:// support) to
     verify an inbound ``{"command": "RESTART_PLAYLIST"}`` frame publishes a

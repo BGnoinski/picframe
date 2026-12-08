@@ -73,3 +73,43 @@ describe('player store — restartPlaylist (#786)', () => {
     expect(payload).toEqual({ command: 'RESTART_PLAYLIST' })
   })
 })
+
+describe('player store - display power state', () => {
+  function receive(socket: FakeWebSocket, data: unknown) {
+    socket.onmessage?.(new MessageEvent('message', { data: JSON.stringify(data) }))
+  }
+
+  it('takes the display state from the frame instead of assuming it is on', () => {
+    const store = usePlayerStore()
+    store.connect()
+    instances[0].onopen?.(new Event('open'))
+
+    receive(instances[0], { type: 'DisplayPowerEvent', power_on: false })
+    expect(store.isDisplayOn).toBe(false)
+
+    receive(instances[0], { type: 'DisplayPowerEvent', power_on: true })
+    expect(store.isDisplayOn).toBe(true)
+  })
+
+  it('turns the display on with one press when the frame reports it off', () => {
+    const store = usePlayerStore()
+    store.connect()
+    instances[0].onopen?.(new Event('open'))
+    receive(instances[0], { type: 'DisplayPowerEvent', power_on: false })
+    instances[0].send.mockClear()
+
+    store.toggleDisplayPower()
+
+    expect(instances[0].send).toHaveBeenCalledWith(JSON.stringify({ command: 'DISPLAY_ON' }))
+  })
+
+  it('ignores a malformed display power message', () => {
+    const store = usePlayerStore()
+    store.connect()
+    instances[0].onopen?.(new Event('open'))
+
+    receive(instances[0], { type: 'DisplayPowerEvent' })
+
+    expect(store.isDisplayOn).toBe(true)
+  })
+})
