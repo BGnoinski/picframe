@@ -4,7 +4,8 @@
  */
 
 :root {
-  --pf-dock-bg: rgba(0, 0, 0, 0.45);
+  /* Opaque so the dock stays readable over the photo's caption text. */
+  --pf-dock-bg: #161616;
   --pf-dock-fg: rgba(255, 255, 255, 0.92);
   --pf-content-opacity: 1;
 }
