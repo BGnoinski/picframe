@@ -640,6 +640,11 @@
         "useDefault": "Standard verwenden",
         "saveFailed": "Die Update-Quelle konnte nicht geaendert werden."
       }
+    },
+    "displaySleepOptions": {
+      "auto": "Automatisch (Hintergrundbeleuchtung, wenn vorhanden)",
+      "backlight": "Hintergrundbeleuchtung aus (Tippen weckt ihn)",
+      "output": "Bildschirm ganz ausschalten"
     }
   },
   "config": {
@@ -675,6 +680,7 @@
       "display_h": "height of display surface",
       "display_power": "default=0. choices=[0, 1, 2, 3], 0 => legacy `vcgencmd`, 1 => `xset`, 2 => 'wlr-randr', 3 => .../drm/card.../status (needed for multiple screens?) to blank the display",
       "display_hdmi": "default=\"auto\" uses the display the compositor reports, for example \"DSI-2\" for the Touch Display 2. Set a name to choose one: \"HDMI-A-1\" is marked \"HDMI 0\" and is nearest the power, \"HDMI-A-2\" is \"HDMI 1\"",
+      "display_sleep": "Standard=\"auto\". Wie das Ausschalten den Bildschirm dunkel macht. \"backlight\" schaltet nur die Hintergrundbeleuchtung aus: der Bildschirm wirkt aus, aber ein Tippen auf einen Touchscreen weckt ihn, ohne sonst etwas auszuloesen. \"output\" schaltet den Bildschirm ganz aus; dann wecken ihn nur Maus, Tastatur, der Zeitplan oder die Webseite. \"auto\" nutzt die Hintergrundbeleuchtung bei Bildschirmen, die eine haben, etwa dem Touch Display 2.",
       "display_rotation": "default=0. Dreht das Bild um 90, 180 oder 270 Grad, zum Beispiel um ein Hochformat-Display quer zu nutzen. Wird beim Start von Picframe angewendet, daher startet Picframe nach dem Speichern neu. Der Touchscreen wird passend kalibriert. Die Ausrichtungstaste im Touch-Dock wechselt zwischen 0 und 90.",
       "display_schedule_enabled": "default=False, Das Display täglich um display_off_time aus- und um display_on_time wieder einschalten. Manuelles Umschalten gilt bis zum nächsten geplanten Wechsel.",
       "display_on_time": "default=07:00, Lokale Uhrzeit, zu der das Display eingeschaltet wird.",

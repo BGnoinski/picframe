@@ -1,18 +1,26 @@
 """
 Wake-on-Input Service (#762).
 
-Turns raw mouse/keyboard wake events from a backend input-device listener
+Turns raw wake events from a backend input-device listener
 (:class:`~picframe.core.ports.IWakeInputListener`) into ``Command.DISPLAY_ON``
 events on the event bus. The listener reads input devices *independent of any
 Wayland surface*, so it works while the configured output is destroyed by
 ``wlr-randr --off`` (the overlay's JS listeners cannot fire in that state).
 
-The service is gated by the overlay's ``enabled_input_types`` list (mouse and
-keyboard are wake-capable; touch is never a wake class) and by the current
-display-power state (idempotent — it never wakes an already-on display). It
-applies a short cooldown debounce to avoid publishing a storm of wake events
-while the display is still transitioning on. It deliberately publishes only
-``DISPLAY_ON``; the ``PLAY`` side-effect is owned by ``DisplayPowerManager``.
+Mouse movement and key presses wake the display however it was turned off.
+A tap on a touch screen wakes it only when the display was put to sleep by
+turning the backlight off: switching the output off powers the touch panel
+down, so no tap arrives then. While a backlight-sleeping display is dark the
+service has the listener capture the touch screens, so the waking tap reaches
+only this service and never presses anything in the UI behind the black; it
+gives them back once the display is on again.
+
+The service is gated by the overlay's ``enabled_input_types`` list and by the
+current display-power state (idempotent: it never wakes an already-on
+display). It applies a short cooldown debounce to avoid publishing a storm of
+wake events while the display is still transitioning on. It deliberately
+publishes only ``DISPLAY_ON``; the ``PLAY`` side-effect is owned by
+``DisplayPowerManager``.
 """
 
 import logging
@@ -20,17 +28,23 @@ import threading
 import time
 from typing import Any
 
-from picframe.core.events.dto import Command, CommandEvent, State, StateEvent
+from picframe.core.events.dto import (
+    Command,
+    CommandEvent,
+    DisplayPowerEvent,
+    State,
+    StateEvent,
+)
 from picframe.core.events.interfaces import IEventPublisher, IEventSubscriber
 from picframe.core.ports import IDisplayPower, IWakeInputListener
 from picframe.core.repositories.interfaces import IConfigRepository
 
 logger = logging.getLogger(__name__)
 
-# Input classes that are eligible to wake the display. Touch is excluded by
-# design: the overlay surface is destroyed while the output is off, so touch
-# listeners cannot fire anyway, and touch-on-a-dark-screen is not a wake gesture.
-WAKE_INPUT_CLASSES: frozenset[str] = frozenset({"mouse", "keyboard"})
+# Input classes that are eligible to wake the display. Touch only counts while
+# the display sleeps with its backlight off (see the module docstring).
+WAKE_INPUT_CLASSES: frozenset[str] = frozenset({"mouse", "keyboard", "touch"})
+TOUCH_INPUT_CLASS = "touch"
 
 # Default ``overlay.enabled_input_types`` value used when the key is absent.
 _DEFAULT_ENABLED_INPUT_TYPES: list[str] = ["touch", "mouse", "keyboard"]
@@ -44,11 +58,12 @@ _WAKE_COOLDOWN_SECONDS: float = 1.0
 
 class WakeOnInputService:
     """
-    Service that wakes the display on raw mouse-move / keypress events.
+    Service that wakes the display on raw mouse, keyboard and touch events.
 
     Subscribes to ``StateEvent`` (CONFIG_CHANGED) so it reloads the
     ``overlay.enabled_input_types`` list live when the user changes it from
-    the web UI.
+    the web UI, and to ``DisplayPowerEvent`` to capture and release touch
+    screens around a backlight sleep.
     """
 
     def __init__(
@@ -72,6 +87,7 @@ class WakeOnInputService:
         self._wake_adapter.register_callback(self._handle_wake_event)
         if self._event_subscriber:
             self._event_subscriber.subscribe(StateEvent, self._handle_state_event)
+            self._event_subscriber.subscribe(DisplayPowerEvent, self._handle_display_power)
             self._is_subscribed = True
         logger.info("WakeOnInputService initialized.")
 
@@ -83,6 +99,8 @@ class WakeOnInputService:
             return
         if self._display_power.is_on():
             return
+        if input_class == TOUCH_INPUT_CLASS and not self._display_power.sleeps_with_backlight():
+            return
         with self._lock:
             now = time.monotonic()
             if now - self._last_wake_time < _WAKE_COOLDOWN_SECONDS:
@@ -90,6 +108,16 @@ class WakeOnInputService:
             self._last_wake_time = now
         logger.info("WakeOnInputService: waking display on %s input.", input_class)
         self._event_publisher.publish(CommandEvent(command=Command.DISPLAY_ON))
+
+    def _handle_display_power(self, event: Any) -> None:
+        """Capture touch while a backlight-sleeping display is dark; release on wake."""
+        if not isinstance(event, DisplayPowerEvent):
+            return
+        if event.power_on:
+            self._wake_adapter.release_touch()
+            return
+        if event.backlight_only and TOUCH_INPUT_CLASS in self._enabled_input_types:
+            self._wake_adapter.capture_touch()
 
     def _handle_state_event(self, event: Any) -> None:
         """Reload the enabled-input-types set on live overlay config changes."""
@@ -100,6 +128,9 @@ class WakeOnInputService:
         if "overlay" not in updated_sections:
             return
         self._reload_enabled_input_types()
+        if TOUCH_INPUT_CLASS not in self._enabled_input_types:
+            # Touch no longer wakes the display, so never keep it captured.
+            self._wake_adapter.release_touch()
 
     def _reload_enabled_input_types(self) -> None:
         if self._config_repository is None:
@@ -124,4 +155,5 @@ class WakeOnInputService:
         self._wake_adapter.stop()
         if self._event_subscriber and self._is_subscribed:
             self._event_subscriber.unsubscribe(StateEvent, self._handle_state_event)
+            self._event_subscriber.unsubscribe(DisplayPowerEvent, self._handle_display_power)
             self._is_subscribed = False

@@ -89,6 +89,25 @@ class IDisplayPower(Protocol):
         """Update the display output targeted by power commands."""
         ...
 
+    def set_sleep_mode(self, mode: str) -> None:
+        """
+        Choose how ``turn_off`` blanks the screen from the next time it is off.
+
+        Args:
+            mode: ``"output"`` switches the output off; ``"backlight"`` only
+                  turns the backlight off, which keeps a touch panel alive so
+                  a tap can wake the screen; ``"auto"`` picks ``"backlight"``
+                  where the display has a controllable backlight.
+        """
+        ...
+
+    def sleeps_with_backlight(self) -> bool:
+        """
+        Whether the screen is (when off) or will be (when on) blanked by
+        turning only the backlight off, leaving the output and touch alive.
+        """
+        ...
+
 
 class IDisplayOutput(Protocol):
     """
@@ -190,6 +209,20 @@ class IWakeInputListener(Protocol):
 
     def stop(self) -> None:
         """Stop listening and release input-device resources."""
+        ...
+
+    def capture_touch(self) -> None:
+        """
+        Take touch screens for this process alone while the screen is dark,
+        so a tap only wakes it and never reaches the UI behind the black.
+        """
+        ...
+
+    def release_touch(self) -> None:
+        """
+        Give touch screens back to the compositor, once any finger still on
+        the glass has lifted.
+        """
         ...
 
 

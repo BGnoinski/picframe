@@ -12,6 +12,7 @@ def test_display_power_manager_initialization() -> None:
     """Test that the manager subscribes to the event bus on initialization."""
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
 
     manager = DisplayPowerManager(mock_bus, mock_adapter)
 
@@ -23,6 +24,7 @@ def test_display_power_manager_handles_display_on() -> None:
     """Test that the manager calls turn_on when receiving DISPLAY_ON command."""
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = False
     manager = DisplayPowerManager(mock_bus, mock_adapter)
 
@@ -38,6 +40,7 @@ def test_display_power_manager_handles_display_on() -> None:
 def test_display_power_manager_display_on_publishes_play_when_previously_off() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = False
     mock_publisher = MagicMock()
     manager = DisplayPowerManager(
@@ -58,6 +61,7 @@ def test_display_power_manager_display_on_publishes_play_when_previously_off() -
 def test_display_power_manager_display_on_noops_when_already_on() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = True
     mock_publisher = MagicMock()
     manager = DisplayPowerManager(
@@ -77,6 +81,7 @@ def test_display_power_manager_handles_display_off() -> None:
     """Test that the manager calls turn_off when receiving DISPLAY_OFF command."""
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = True
     manager = DisplayPowerManager(mock_bus, mock_adapter)
 
@@ -92,6 +97,7 @@ def test_display_power_manager_handles_display_off() -> None:
 def test_display_power_manager_display_off_publishes_pause_when_previously_on() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = True
     mock_publisher = MagicMock()
     manager = DisplayPowerManager(
@@ -112,6 +118,7 @@ def test_display_power_manager_display_off_publishes_pause_when_previously_on() 
 def test_display_power_manager_display_off_noops_when_already_off() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = False
     mock_publisher = MagicMock()
     manager = DisplayPowerManager(
@@ -131,6 +138,7 @@ def test_display_power_manager_handles_display_toggle() -> None:
     """Test that the manager calls toggle when receiving DISPLAY_TOGGLE command."""
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     manager = DisplayPowerManager(mock_bus, mock_adapter)
 
     event = CommandEvent(command=Command.DISPLAY_TOGGLE)
@@ -144,6 +152,7 @@ def test_display_power_manager_handles_display_toggle() -> None:
 def test_display_power_manager_display_toggle_publishes_pause_when_final_state_off() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = False
     mock_publisher = MagicMock()
     manager = DisplayPowerManager(
@@ -155,7 +164,7 @@ def test_display_power_manager_display_toggle_publishes_pause_when_final_state_o
     manager._handle_command_event(CommandEvent(command=Command.DISPLAY_TOGGLE))
 
     mock_adapter.toggle.assert_called_once()
-    mock_adapter.is_on.assert_called_once()
+    assert mock_adapter.is_on.called
     mock_publisher.publish.assert_any_call(CommandEvent(command=Command.PAUSE))
     mock_publisher.publish.assert_any_call(DisplayPowerEvent(power_on=False))
     assert mock_publisher.publish.call_count == 2
@@ -164,6 +173,7 @@ def test_display_power_manager_display_toggle_publishes_pause_when_final_state_o
 def test_display_power_manager_display_toggle_publishes_play_when_final_state_on() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_adapter.is_on.return_value = True
     mock_publisher = MagicMock()
     manager = DisplayPowerManager(
@@ -175,7 +185,7 @@ def test_display_power_manager_display_toggle_publishes_play_when_final_state_on
     manager._handle_command_event(CommandEvent(command=Command.DISPLAY_TOGGLE))
 
     mock_adapter.toggle.assert_called_once()
-    mock_adapter.is_on.assert_called_once()
+    assert mock_adapter.is_on.called
     mock_publisher.publish.assert_any_call(CommandEvent(command=Command.PLAY))
     mock_publisher.publish.assert_any_call(DisplayPowerEvent(power_on=True))
     assert mock_publisher.publish.call_count == 2
@@ -185,6 +195,7 @@ def test_display_power_manager_ignores_other_commands() -> None:
     """Test that the manager ignores commands not related to display power."""
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     manager = DisplayPowerManager(mock_bus, mock_adapter)
 
     event = CommandEvent(command=Command.NEXT)
@@ -199,6 +210,7 @@ def test_display_power_manager_ignores_non_command_events() -> None:
     """Test that the manager ignores events that are not CommandEvents."""
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     manager = DisplayPowerManager(mock_bus, mock_adapter)
 
     # Pass a string instead of a CommandEvent
@@ -212,6 +224,7 @@ def test_display_power_manager_ignores_non_command_events() -> None:
 def test_display_power_manager_retargets_display_output_on_viewer_config_change() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_config_repo = MagicMock()
     mock_config_repo.get_app_config.return_value = "HDMI-A-2"
     manager = DisplayPowerManager(mock_bus, mock_adapter, config_repository=mock_config_repo)
@@ -229,6 +242,7 @@ def test_display_power_manager_retargets_display_output_on_viewer_config_change(
 def test_display_power_manager_resolves_auto_output_on_viewer_config_change() -> None:
     mock_bus = MagicMock()
     mock_adapter = MagicMock()
+    mock_adapter.sleeps_with_backlight.return_value = False
     mock_config_repo = MagicMock()
     mock_config_repo.get_app_config.return_value = "auto"
     resolver = MagicMock(return_value="DSI-2")
@@ -248,3 +262,49 @@ def test_display_power_manager_resolves_auto_output_on_viewer_config_change() ->
 
     resolver.assert_called_once_with("auto")
     mock_adapter.set_display_output.assert_called_once_with("DSI-2")
+
+
+def _backlight_manager(is_on: bool) -> tuple[DisplayPowerManager, MagicMock, MagicMock]:
+    mock_adapter = MagicMock()
+    mock_adapter.is_on.return_value = is_on
+    mock_adapter.sleeps_with_backlight.return_value = True
+    mock_publisher = MagicMock()
+    manager = DisplayPowerManager(MagicMock(), mock_adapter, event_publisher=mock_publisher)
+    return manager, mock_adapter, mock_publisher
+
+
+def test_display_off_reports_a_backlight_only_sleep() -> None:
+    manager, _, mock_publisher = _backlight_manager(is_on=True)
+
+    manager._handle_command_event(CommandEvent(command=Command.DISPLAY_OFF))
+
+    mock_publisher.publish.assert_any_call(DisplayPowerEvent(power_on=False, backlight_only=True))
+
+
+def test_display_on_reports_how_the_screen_was_blanked() -> None:
+    manager, mock_adapter, mock_publisher = _backlight_manager(is_on=False)
+    calls: list[str] = []
+    mock_adapter.sleeps_with_backlight.side_effect = lambda: calls.append("asked") or True
+    mock_adapter.turn_on.side_effect = lambda: calls.append("on")
+
+    manager._handle_command_event(CommandEvent(command=Command.DISPLAY_ON))
+
+    # Asked before waking, while the adapter still knows how it slept.
+    assert calls == ["asked", "on"]
+    mock_publisher.publish.assert_any_call(DisplayPowerEvent(power_on=True, backlight_only=True))
+
+
+def test_display_power_manager_applies_sleep_mode_on_viewer_config_change() -> None:
+    mock_adapter = MagicMock()
+    mock_config_repo = MagicMock()
+    mock_config_repo.get_app_config.side_effect = lambda key, default=None: {
+        "viewer.display_hdmi": "DSI-2",
+        "viewer.display_sleep": "output",
+    }.get(key, default)
+    manager = DisplayPowerManager(MagicMock(), mock_adapter, config_repository=mock_config_repo)
+
+    manager._handle_state_event(
+        StateEvent(state=State.CONFIG_CHANGED, payload={"updated_sections": ["viewer"]})
+    )
+
+    mock_adapter.set_sleep_mode.assert_called_once_with("output")

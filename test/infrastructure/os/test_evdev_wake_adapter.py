@@ -232,3 +232,123 @@ def test_start_inactive_when_listdir_raises() -> None:
     assert adapter._threads == []
     assert adapter._started is True
     adapter.stop()
+
+
+# -- touch screens (tap-to-wake during a backlight sleep) ---------------------
+
+_EV_ABS = 0x03
+_BTN_TOUCH = 0x14A
+
+
+def _touch_caps() -> dict[int, list[int]]:
+    return {_EV_KEY: [_BTN_TOUCH], _EV_ABS: [0x00, 0x01, 0x35, 0x36]}
+
+
+def test_classify_touch_down_wakes_and_lift_does_not() -> None:
+    assert EvdevWakeAdapter._classify(_event(_EV_KEY, _BTN_TOUCH, 1)) == "touch"
+    assert EvdevWakeAdapter._classify(_event(_EV_KEY, _BTN_TOUCH, 0)) is None
+
+
+def test_is_touch_device_needs_absolute_axes_and_touch_button() -> None:
+    touch = MagicMock()
+    touch.capabilities.return_value = _touch_caps()
+    no_abs = MagicMock()
+    no_abs.capabilities.return_value = {_EV_KEY: [_BTN_TOUCH]}
+    keyboard = MagicMock()
+    keyboard.capabilities.return_value = {_EV_KEY: [0x01, 0x1E]}
+
+    assert EvdevWakeAdapter._is_touch_device(touch) is True
+    assert EvdevWakeAdapter._is_touch_device(no_abs) is False
+    assert EvdevWakeAdapter._is_touch_device(keyboard) is False
+
+
+def test_start_listens_to_touch_screens() -> None:
+    adapter = EvdevWakeAdapter()
+    touch_device = MagicMock()
+    touch_device.name = "11-0041 ili_v3"
+    touch_device.capabilities.return_value = _touch_caps()
+    # End the reader thread at once instead of spinning on an empty stream.
+    touch_device.read_loop.side_effect = OSError("closed")
+    fake_evdev = MagicMock()
+    fake_evdev.InputDevice.return_value = touch_device
+
+    with (
+        patch("os.listdir", return_value=["event5"]),
+        patch("os.path.join", return_value="/dev/input/event5"),
+        patch.dict("sys.modules", {"evdev": fake_evdev}),
+    ):
+        adapter.start()
+
+    assert adapter._touch_devices == [touch_device]
+    assert len(adapter._threads) == 1
+    adapter.stop()
+
+
+def _adapter_with_touch() -> tuple[EvdevWakeAdapter, MagicMock]:
+    adapter = EvdevWakeAdapter()
+    touch = MagicMock()
+    adapter._touch_devices.append(touch)
+    adapter._devices.append(touch)
+    return adapter, touch
+
+
+def test_capture_and_release_touch() -> None:
+    adapter, touch = _adapter_with_touch()
+
+    adapter.capture_touch()
+    adapter.capture_touch()  # already captured: no second grab
+    touch.grab.assert_called_once()
+
+    adapter.release_touch()
+    touch.ungrab.assert_called_once()
+    assert adapter._grabbed == []
+
+
+def test_release_waits_for_the_finger_to_lift() -> None:
+    adapter, touch = _adapter_with_touch()
+    adapter.capture_touch()
+    adapter._track_touch(touch, _event(_EV_KEY, _BTN_TOUCH, 1))  # the waking tap
+
+    adapter.release_touch()
+    touch.ungrab.assert_not_called()
+
+    adapter._track_touch(touch, _event(_EV_ABS, 0x35, 100))  # finger moves
+    touch.ungrab.assert_not_called()
+
+    adapter._track_touch(touch, _event(_EV_KEY, _BTN_TOUCH, 0))  # lift
+    touch.ungrab.assert_called_once()
+    assert adapter._grabbed == []
+
+
+def test_capture_after_pending_release_keeps_touch_captured() -> None:
+    adapter, touch = _adapter_with_touch()
+    adapter.capture_touch()
+    adapter._track_touch(touch, _event(_EV_KEY, _BTN_TOUCH, 1))
+    adapter.release_touch()  # deferred: finger still down
+
+    adapter.capture_touch()  # display went dark again before the lift
+    adapter._track_touch(touch, _event(_EV_KEY, _BTN_TOUCH, 0))
+
+    touch.ungrab.assert_not_called()
+
+
+def test_capture_survives_a_grab_error() -> None:
+    adapter, touch = _adapter_with_touch()
+    touch.grab.side_effect = OSError(16, "Device or resource busy")
+
+    adapter.capture_touch()
+    adapter.release_touch()
+
+    assert adapter._grabbed == []
+    touch.ungrab.assert_not_called()
+
+
+def test_stop_releases_captured_touch() -> None:
+    adapter, touch = _adapter_with_touch()
+    adapter.capture_touch()
+    adapter._track_touch(touch, _event(_EV_KEY, _BTN_TOUCH, 1))
+
+    adapter.stop()
+
+    touch.ungrab.assert_called_once()
+    touch.close.assert_called_once()

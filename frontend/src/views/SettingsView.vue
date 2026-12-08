@@ -152,6 +152,7 @@ const serviceRestartViewerKeys = ['use_glx', 'use_sdl2']
 const serviceRestartViewerValueKeys = ['display_rotation']
 const displayRotationOptions = [0, 90, 180, 270]
 const mediaTypesOptions = ['all', 'images', 'videos'] as const
+const displaySleepOptions = ['auto', 'backlight', 'output'] as const
 const authScopeOptions = computed(() => [
   { value: 'none', label: t('settings.auth.scopeNone') },
   { value: 'settings', label: t('settings.auth.scopeSettings') },
@@ -972,6 +973,19 @@ function setBackgroundColor(event: Event) {
                   type="text"
                   class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                 />
+              </FieldRow>
+              <FieldRow
+                :label="formatLabel('display_sleep')"
+                :help="sectionHelp('viewer', 'display_sleep')"
+              >
+                <select
+                  v-model="localConfig.viewer.display_sleep"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option v-for="choice in displaySleepOptions" :key="choice" :value="choice">
+                    {{ t(`settings.displaySleepOptions.${choice}`) }}
+                  </option>
+                </select>
               </FieldRow>
               <FieldRow
                 :label="formatLabel('display_rotation')"

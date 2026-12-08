@@ -640,6 +640,11 @@
         "useDefault": "Use default",
         "saveFailed": "Could not change where updates come from."
       }
+    },
+    "displaySleepOptions": {
+      "auto": "Automatic (backlight when the screen has one)",
+      "backlight": "Backlight off (a tap wakes it)",
+      "output": "Switch the screen off fully"
     }
   },
   "config": {
@@ -675,6 +680,7 @@
       "display_h": "height of display surface",
       "display_power": "default=0. choices=[0, 1, 2, 3], 0 => legacy `vcgencmd`, 1 => `xset`, 2 => 'wlr-randr', 3 => .../drm/card.../status (needed for multiple screens?) to blank the display",
       "display_hdmi": "default=\"auto\" uses the display the compositor reports, for example \"DSI-2\" for the Touch Display 2. Set a name to choose one: \"HDMI-A-1\" is marked \"HDMI 0\" and is nearest the power, \"HDMI-A-2\" is \"HDMI 1\"",
+      "display_sleep": "default=\"auto\". How turning the display off blanks it. \"backlight\" only turns the backlight off, so the screen looks off but a tap on a touch screen wakes it, and the tap does nothing else. \"output\" switches the screen off completely; only a mouse, keyboard, the schedule or the web page can wake it. \"auto\" uses the backlight on screens that have one, such as the Touch Display 2.",
       "display_rotation": "default=0. Turns the picture by 90, 180 or 270 degrees, for example to stand a native portrait panel in landscape. Applied when Picframe starts, so saving a change restarts Picframe. The touchscreen is recalibrated to match. The orientation button in the touch dock switches between 0 and 90.",
       "display_schedule_enabled": "default=False, Turn the display off at display_off_time and back on at display_on_time every day. A manual display toggle holds until the next scheduled switch.",
       "display_on_time": "default=07:00, Local time the display turns on.",

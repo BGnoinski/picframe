@@ -1005,6 +1005,27 @@ def test_display_power_off_does_not_restart_worker(
     assert renderer._restarting is False
 
 
+def test_backlight_only_wake_does_not_restart_worker(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Waking from a backlight sleep keeps the output, so the surface is still attached."""
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    renderer._running = True
+    monkeypatch.setattr(wor.threading, "Thread", _SyncThread)
+    with (
+        patch.object(renderer, "_cleanup") as mock_cleanup,
+        patch.object(renderer, "start") as mock_start,
+    ):
+        renderer._on_display_power_event(DisplayPowerEvent(power_on=True, backlight_only=True))
+        mock_cleanup.assert_not_called()
+        mock_start.assert_not_called()
+    assert renderer._restarting is False
+
+
 def test_display_power_on_noop_when_overlay_not_running(
     mock_publisher: MagicMock,
     mock_subscriber: MagicMock,

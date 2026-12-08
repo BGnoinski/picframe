@@ -88,6 +88,11 @@ def run_picframe(
     # "auto" (and the old HDMI-A-1 default on a host without that output) is
     # resolved against the compositor's outputs, e.g. DSI-2 for a touch panel.
     display_output = hal_adapters.display_output_name
+    # How "off" blanks the screen: backlight only (a tap can wake it) or the
+    # whole output. "auto" uses the backlight where the display has one.
+    hal_adapters.display_power.set_sleep_mode(
+        str(_config_repo.get_app_config("viewer.display_sleep", "auto"))
+    )
     logger.info(f"HAL Adapters injected: {hal_adapters}")
 
     # 5. Initialize Services

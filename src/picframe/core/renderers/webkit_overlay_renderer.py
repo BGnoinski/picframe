@@ -1130,6 +1130,9 @@ class WebKitOverlayRenderer(IOverlayController):
         """
         if not event.power_on or self._stopped:
             return
+        if event.backlight_only:
+            # Only the backlight was off; the output and this surface never went away.
+            return
         self._schedule_respawn()
 
     def _schedule_respawn(self) -> None:

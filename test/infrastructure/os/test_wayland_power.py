@@ -217,3 +217,155 @@ def test_wayland_power_internal_brightness_uses_brightnessctl(mock_run: Any) -> 
         capture_output=True,
         timeout=5.0,
     )
+
+
+# -- backlight sleep (a tap can wake the screen) ------------------------------
+
+
+class _Commands:
+    """Fake subprocess.run: records commands, answers brightnessctl get."""
+
+    def __init__(self, current: str = "2\n", fail: set[str] | None = None) -> None:
+        self.calls: list[list[str]] = []
+        self.current = current
+        self.fail = fail or set()
+
+    def __call__(self, cmd: list[str], **kwargs: Any) -> subprocess.CompletedProcess[Any]:
+        self.calls.append(list(cmd))
+        joined = " ".join(cmd)
+        for needle in self.fail:
+            if needle in joined:
+                raise subprocess.CalledProcessError(1, cmd, output=b"", stderr=b"denied")
+        stdout: Any = self.current if cmd[:2] == ["brightnessctl", "get"] else b""
+        return subprocess.CompletedProcess(cmd, 0, stdout=stdout, stderr=b"")
+
+
+def _backlight_adapter(
+    mode: str = "auto", output: str = "DSI-2", has_backlight: bool = True
+) -> WaylandDisplayPower:
+    return WaylandDisplayPower(
+        display_output=output, sleep_mode=mode, backlight_probe=lambda: has_backlight
+    )
+
+
+def test_backlight_sleep_turns_only_the_backlight_off_and_restores_it() -> None:
+    commands = _Commands(current="2\n")
+    adapter = _backlight_adapter()
+    assert adapter.sleeps_with_backlight() is True
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+        assert adapter.is_on() is False
+        assert adapter.sleeps_with_backlight() is True
+        adapter.turn_on()
+
+    assert commands.calls == [
+        ["brightnessctl", "get"],
+        ["brightnessctl", "--quiet", "set", "0"],
+        ["brightnessctl", "--quiet", "set", "2"],
+    ]
+    assert not any(call[0] == "wlr-randr" for call in commands.calls)
+    assert adapter.is_on() is True
+
+
+def test_backlight_sleep_never_wakes_to_a_zero_backlight() -> None:
+    commands = _Commands(current="0\n")
+    adapter = _backlight_adapter()
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+        adapter.turn_on()
+
+    assert commands.calls[-1] == ["brightnessctl", "--quiet", "set", "100%"]
+
+
+def test_brightness_change_while_asleep_applies_on_wake() -> None:
+    commands = _Commands(current="20\n")
+    adapter = _backlight_adapter()
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+        adapter.set_brightness(0.5)
+        assert ["brightnessctl", "set", "50%"] not in commands.calls
+        adapter.turn_on()
+
+    assert commands.calls[-1] == ["brightnessctl", "--quiet", "set", "50%"]
+
+
+def test_output_mode_switches_the_output_off() -> None:
+    commands = _Commands()
+    adapter = _backlight_adapter(mode="output")
+    assert adapter.sleeps_with_backlight() is False
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+
+    assert commands.calls == [["wlr-randr", "--output", "DSI-2", "--off"]]
+    assert adapter.sleeps_with_backlight() is False
+
+
+def test_auto_mode_uses_the_output_without_a_backlight_or_on_hdmi() -> None:
+    assert _backlight_adapter(has_backlight=False).sleeps_with_backlight() is False
+    assert _backlight_adapter(output="HDMI-A-1").sleeps_with_backlight() is False
+
+
+def test_backlight_mode_falls_back_to_the_output_without_a_backlight() -> None:
+    commands = _Commands()
+    adapter = _backlight_adapter(mode="backlight", has_backlight=False)
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+
+    assert commands.calls == [["wlr-randr", "--output", "DSI-2", "--off"]]
+
+
+def test_backlight_failure_falls_back_to_switching_the_output_off() -> None:
+    commands = _Commands(fail={"set 0"})
+    adapter = _backlight_adapter()
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+
+    assert commands.calls[-1] == ["wlr-randr", "--output", "DSI-2", "--off"]
+    assert adapter.is_on() is False
+    assert adapter.sleeps_with_backlight() is False
+
+
+def test_waking_an_output_sleep_uses_wlr_randr_even_after_a_mode_change() -> None:
+    commands = _Commands()
+    adapter = _backlight_adapter(mode="output")
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+        adapter.set_sleep_mode("backlight")
+        adapter.turn_on()
+
+    assert commands.calls[-1] == ["wlr-randr", "--output", "DSI-2", "--on"]
+    assert adapter.sleeps_with_backlight() is True
+
+
+def test_failed_backlight_restore_reports_and_stays_off() -> None:
+    commands = _Commands(fail={"set 2"})
+    publisher = MagicMock()
+    adapter = WaylandDisplayPower(
+        display_output="DSI-2",
+        sleep_mode="auto",
+        backlight_probe=lambda: True,
+        publisher=publisher,
+    )
+
+    with patch("subprocess.run", side_effect=commands):
+        adapter.turn_off()
+        adapter.turn_on()
+
+    assert adapter.is_on() is False
+    event = publisher.publish.call_args.args[0]
+    assert isinstance(event, SystemErrorEvent)
+    assert "backlight" in event.message
+
+
+def test_unknown_sleep_mode_means_auto() -> None:
+    adapter = _backlight_adapter(mode="sideways")
+
+    assert adapter._sleep_mode == "auto"
+    assert adapter.sleeps_with_backlight() is True

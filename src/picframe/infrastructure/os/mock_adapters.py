@@ -67,6 +67,14 @@ class MockDisplayPower(IDisplayPower):
         """Accept display-output retargeting for parity with real adapters."""
         logger.info(f"MockDisplayPower: Display output set to {display_output}.")
 
+    def set_sleep_mode(self, mode: str) -> None:
+        """Accept a sleep mode for parity; the mock always switches the output off."""
+        logger.info("MockDisplayPower: Sleep mode set to %s.", mode)
+
+    def sleeps_with_backlight(self) -> bool:
+        """The mock has no backlight, so touch never stays alive while off."""
+        return False
+
 
 class MockDisplayOutput(IDisplayOutput):
     """Mock implementation of IDisplayOutput: no outputs are known."""
@@ -154,6 +162,14 @@ class MockWakeInputListener(IWakeInputListener):
         """Simulate stopping wake-input monitoring."""
         self._is_running = False
         logger.info("MockWakeInputListener: Monitoring stopped.")
+
+    def capture_touch(self) -> None:
+        """Simulate taking the touch screen while the display is dark."""
+        logger.info("MockWakeInputListener: Touch captured.")
+
+    def release_touch(self) -> None:
+        """Simulate giving the touch screen back."""
+        logger.info("MockWakeInputListener: Touch released.")
 
     def simulate_event(self, input_class: str) -> None:
         """

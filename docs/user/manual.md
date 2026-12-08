@@ -852,7 +852,7 @@ and `viewer.display_on_time` as local `HH:MM` times (defaults `22:00` and
 the display on. The controls are in Settings next to the display output.
 
 The schedule uses the same display power path as Remote, MQTT, and GPIO
-inputs: the configured output (`viewer.display_hdmi`) is switched off and
+inputs: the display is blanked (see Display Sleep and Tap to Wake below) and
 playback pauses until the display is turned back on. It only acts at the
 scheduled times, so turning the display on at night from Remote keeps it on
 until the next scheduled off time. When the schedule is enabled, including at
@@ -860,6 +860,31 @@ startup, the current scheduled state is applied once, so a frame started at
 night turns its display off. If the display does not change, for example
 because the screen was not ready yet at boot, the schedule tries again on its
 next few checks.
+
+### Display Sleep and Tap to Wake
+
+`viewer.display_sleep` (Settings, next to the display output) chooses what
+"display off" does:
+
+- `backlight` turns only the backlight off with `brightnessctl`. The screen
+  looks off and the backlight, the part that wears, is off, but the output
+  keeps running, so a touch screen still reports taps. A tap wakes the display
+  and does nothing else: while the screen is dark Picframe takes the touch
+  screen for itself (an evdev grab), so the tap cannot press a button or change
+  the photo behind the black, and it hands the touch screen back once the
+  finger lifts. The display comes back at the brightness it had; a brightness
+  change made while it is dark is applied when it wakes.
+- `output` switches the whole output off with `wlr-randr`, as before. On the
+  Touch Display 2 that also powers the touch panel down, so only a mouse, a
+  keyboard, the schedule, Remote, MQTT or GPIO can wake it.
+- `auto` (the default) uses `backlight` when the display has a backlight under
+  `/sys/class/backlight` and `brightnessctl` is installed, as on the Touch
+  Display 2, and `output` otherwise, for example on an HDMI monitor.
+
+If turning the backlight off fails, Picframe switches the output off instead.
+Touch only wakes the display while `touch` is in
+`overlay.enabled_input_types` (it is by default). The change applies the next
+time the display is turned off.
 
 ### Wi-Fi
 

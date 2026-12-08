@@ -65,9 +65,7 @@ class UpdateStatusResponse(BaseModel):
 class UpdateSourceRequest(BaseModel):
     """Where updates come from."""
 
-    repo_url: str = Field(
-        max_length=300, examples=["https://github.com/helgeerbe/picframe.git"]
-    )
+    repo_url: str = Field(max_length=300, examples=["https://github.com/helgeerbe/picframe.git"])
     branch: str = Field(max_length=200, examples=["main"])
 
 
@@ -451,6 +449,7 @@ class ViewerConfig(BaseModel):
     display_h: str | None = None
     display_power: str = "0"
     display_hdmi: str = "auto"
+    display_sleep: Literal["auto", "backlight", "output"] = "auto"
     display_rotation: int = 0
     display_schedule_enabled: bool = False
     display_on_time: str = "07:00"

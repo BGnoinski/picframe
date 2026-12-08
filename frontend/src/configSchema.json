@@ -95,6 +95,10 @@
     "display_hdmi": {
       "type": "string"
     },
+    "display_sleep": {
+      "type": "select",
+      "options": ["auto", "backlight", "output"]
+    },
     "display_rotation": {
       "type": "integer",
       "options": [0, 90, 180, 270]

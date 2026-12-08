@@ -61,7 +61,8 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
 - Remote Control
   - FastAPI/Vue web UI with WebSocket live state
   - optional Home Assistant MQTT discovery and control
-  - turn on/off display, or on a daily schedule
+  - turn on/off display, or on a daily schedule; on a touch screen a tap
+    wakes it (the backlight goes off, so the touch panel stays alive)
   - view the network connection and join a Wi-Fi network from Settings
   - next/prev/pause image
   - shuffle play (random, fewer repeats, age weighted)

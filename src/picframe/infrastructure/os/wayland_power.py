@@ -4,16 +4,33 @@ Wayland Display Power Adapter.
 This module provides the concrete implementation of the IDisplayPower port
 for Wayland environments, utilizing the `wlr-randr` utility to manage
 display power states.
+
+"Off" can mean two things. Switching the output off (``wlr-randr --off``)
+also powers down a DSI touch panel, so nothing can wake the screen by touch.
+Backlight sleep instead sets the backlight to 0 with ``brightnessctl`` and
+leaves the output running: the screen looks off, the backlight (the part
+that wears) is off, and taps still arrive so a tap can wake it.
 """
 
 import logging
+import shutil
 import subprocess
+from collections.abc import Callable
+from pathlib import Path
 
 from picframe.core.events.dto import SystemErrorEvent
 from picframe.core.events.interfaces import IEventPublisher
 from picframe.core.ports import IDisplayPower
 
 logger = logging.getLogger(__name__)
+
+SLEEP_MODE_AUTO = "auto"
+SLEEP_MODE_BACKLIGHT = "backlight"
+SLEEP_MODE_OUTPUT = "output"
+SLEEP_MODES = (SLEEP_MODE_AUTO, SLEEP_MODE_BACKLIGHT, SLEEP_MODE_OUTPUT)
+
+_BACKLIGHT_CLASS_DIR = Path("/sys/class/backlight")
+_BRIGHTNESS_TIMEOUT_SECONDS = 5.0
 
 
 class WaylandDisplayPower(IDisplayPower):
@@ -27,6 +44,8 @@ class WaylandDisplayPower(IDisplayPower):
         display_output: str = "HDMI-A-1",
         is_external: bool | None = None,
         publisher: IEventPublisher | None = None,
+        sleep_mode: str = SLEEP_MODE_OUTPUT,
+        backlight_probe: Callable[[], bool] | None = None,
     ) -> None:
         """
         Initialize the Wayland display power adapter.
@@ -37,6 +56,10 @@ class WaylandDisplayPower(IDisplayPower):
                          (uses brightnessctl). If omitted, this is inferred from
                          the output name.
             publisher: Optional event publisher for broadcasting system errors.
+            sleep_mode: How ``turn_off`` blanks the screen: ``"output"``,
+                        ``"backlight"`` or ``"auto"`` (see ``set_sleep_mode``).
+            backlight_probe: Reports whether a controllable backlight exists;
+                             defaults to looking in ``/sys/class/backlight``.
         """
         self._is_on = True
         self._display_output = display_output
@@ -50,10 +73,18 @@ class WaylandDisplayPower(IDisplayPower):
         self._ddc_brightness_supported: bool | None = None
         self._ddc_brightness_unavailable_message: str | None = None
         self._last_brightness_error_signature: str | None = None
+        self._sleep_mode = SLEEP_MODE_OUTPUT
+        self._backlight_probe = backlight_probe or self._default_backlight_probe
+        self._backlight_warning_logged = False
+        # How the current "off" was made, and the level to restore on wake.
+        self._off_with_backlight = False
+        self._restore_brightness: str | None = None
+        self.set_sleep_mode(sleep_mode)
         logger.info(
-            "WaylandDisplayPower initialized for output: %s, external: %s",
+            "WaylandDisplayPower initialized for output: %s, external: %s, sleep mode: %s",
             self._display_output,
             self.is_external,
+            self._sleep_mode,
         )
 
     @staticmethod
@@ -62,8 +93,124 @@ class WaylandDisplayPower(IDisplayPower):
         output = str(display_output or "").strip().upper()
         return not output.startswith(("DSI", "EDP", "LVDS"))
 
+    # --- Sleep mode ---------------------------------------------------------
+
+    @staticmethod
+    def _default_backlight_probe() -> bool:
+        """True when a sysfs backlight exists and brightnessctl can drive it."""
+        try:
+            has_backlight = any(_BACKLIGHT_CLASS_DIR.iterdir())
+        except OSError:
+            return False
+        return has_backlight and shutil.which("brightnessctl") is not None
+
+    def set_sleep_mode(self, mode: str) -> None:
+        """Choose how the next ``turn_off`` blanks the screen."""
+        normalized = str(mode or "").strip().lower()
+        if normalized not in SLEEP_MODES:
+            logger.warning(
+                "WaylandDisplayPower: Unknown sleep mode %r; using %r.", mode, SLEEP_MODE_AUTO
+            )
+            normalized = SLEEP_MODE_AUTO
+        if normalized != self._sleep_mode:
+            logger.info("WaylandDisplayPower: Sleep mode set to %s.", normalized)
+        self._sleep_mode = normalized
+        self._backlight_warning_logged = False
+
+    def _backlight_sleep_available(self) -> bool:
+        """Whether ``turn_off`` would only turn the backlight off right now."""
+        if self._sleep_mode == SLEEP_MODE_OUTPUT:
+            return False
+        available = not self.is_external and self._backlight_probe()
+        if not available and self._sleep_mode == SLEEP_MODE_BACKLIGHT:
+            if not self._backlight_warning_logged:
+                logger.warning(
+                    "WaylandDisplayPower: Backlight sleep was chosen but %s has no "
+                    "controllable backlight; switching the output off instead.",
+                    self._display_output,
+                )
+                self._backlight_warning_logged = True
+        return available
+
+    def sleeps_with_backlight(self) -> bool:
+        """How the screen is blanked now (when off) or would be (when on)."""
+        if not self._is_on:
+            return self._off_with_backlight
+        return self._backlight_sleep_available()
+
+    def _backlight_off(self) -> bool:
+        """Remember the backlight level and turn it off. True on success."""
+        try:
+            current = subprocess.run(
+                ["brightnessctl", "get"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=_BRIGHTNESS_TIMEOUT_SECONDS,
+            ).stdout.strip()
+            subprocess.run(
+                ["brightnessctl", "--quiet", "set", "0"],
+                check=True,
+                capture_output=True,
+                timeout=_BRIGHTNESS_TIMEOUT_SECONDS,
+            )
+        except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            logger.warning(
+                "WaylandDisplayPower: Could not turn the backlight off (%s); "
+                "switching the output off instead.",
+                self._command_error_details(exc),
+            )
+            return False
+        # A level of 0 would "wake" to a dark screen, so fall back to full.
+        self._restore_brightness = current if current.isdigit() and current != "0" else "100%"
+        logger.info(
+            "WaylandDisplayPower: Backlight turned OFF (was %s); touch stays active.", current
+        )
+        return True
+
+    def _backlight_on(self) -> bool:
+        """Put the remembered backlight level back. True on success."""
+        level = self._restore_brightness or "100%"
+        try:
+            subprocess.run(
+                ["brightnessctl", "--quiet", "set", level],
+                check=True,
+                capture_output=True,
+                timeout=_BRIGHTNESS_TIMEOUT_SECONDS,
+            )
+        except (subprocess.CalledProcessError, FileNotFoundError, subprocess.TimeoutExpired) as exc:
+            error_msg = f"Failed to turn the backlight back on. {self._command_error_details(exc)}"
+            logger.error("WaylandDisplayPower: %s", error_msg)
+            if self._publisher:
+                self._publisher.publish(
+                    SystemErrorEvent(component="WaylandDisplayPower", message=error_msg)
+                )
+            return False
+        logger.info("WaylandDisplayPower: Backlight turned ON (%s).", level)
+        return True
+
+    # --- Power -----------------------------------------------------------------
+
     def turn_on(self) -> None:
-        """Turn the display on using wlr-randr."""
+        """Turn the display on: restore the backlight, or switch the output on."""
+        if not self._is_on and self._off_with_backlight:
+            if self._backlight_on():
+                self._is_on = True
+                self._off_with_backlight = False
+                self._restore_brightness = None
+            return
+        self._output_on()
+
+    def turn_off(self) -> None:
+        """Turn the display off: only the backlight when possible, else the output."""
+        if self._backlight_sleep_available() and self._backlight_off():
+            self._is_on = False
+            self._off_with_backlight = True
+            return
+        self._output_off()
+
+    def _output_on(self) -> None:
+        """Turn the display output on using wlr-randr."""
         try:
             subprocess.run(
                 ["wlr-randr", "--output", self._display_output, "--on"],
@@ -93,8 +240,8 @@ class WaylandDisplayPower(IDisplayPower):
                     )
                 )
 
-    def turn_off(self) -> None:
-        """Turn the display off using wlr-randr."""
+    def _output_off(self) -> None:
+        """Turn the display output off using wlr-randr."""
         try:
             subprocess.run(
                 ["wlr-randr", "--output", self._display_output, "--off"],
@@ -102,6 +249,7 @@ class WaylandDisplayPower(IDisplayPower):
                 capture_output=True,
             )
             self._is_on = False
+            self._off_with_backlight = False
             logger.info("WaylandDisplayPower: Display turned OFF.")
         except subprocess.CalledProcessError as e:
             error_msg = f"Failed to turn display OFF: {e.stderr.decode()}"
@@ -149,6 +297,12 @@ class WaylandDisplayPower(IDisplayPower):
                 logger.info("Set external monitor brightness to %s%%", percent_int)
             return
 
+        if not self._is_on and self._off_with_backlight:
+            # Lighting the backlight now would wake a sleeping screen; apply the
+            # new level when it wakes instead.
+            self._restore_brightness = f"{percent_int}%"
+            logger.info("Display is asleep; brightness %s%% applies when it wakes", percent_int)
+            return
         # Use brightnessctl for internal/DSI displays
         if self._run_brightness_command(
             ["brightnessctl", "set", f"{percent_int}%"],

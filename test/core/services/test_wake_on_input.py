@@ -9,7 +9,13 @@ listener that works while the Wayland output is destroyed by ``wlr-randr
 
 from unittest.mock import MagicMock
 
-from picframe.core.events.dto import Command, CommandEvent, State, StateEvent
+from picframe.core.events.dto import (
+    Command,
+    CommandEvent,
+    DisplayPowerEvent,
+    State,
+    StateEvent,
+)
 from picframe.core.services.wake_on_input import WakeOnInputService
 
 
@@ -94,15 +100,108 @@ def test_wake_on_input_ignores_disabled_input_class() -> None:
     mock_publisher.publish.assert_not_called()
 
 
-def test_wake_on_input_touch_never_wakes() -> None:
-    """Touch devices are excluded by design (surface destroyed while off)."""
+def test_wake_on_input_touch_ignored_when_output_was_switched_off() -> None:
+    """With the output off the touch panel is powered down; a stray event must not wake."""
     service, mock_publisher, _, mock_dp, _, _ = _make_service(display_on=False)
+    mock_dp.sleeps_with_backlight.return_value = False
     service.start()
 
     service._handle_wake_event("touch")
 
-    mock_dp.is_on.assert_not_called()
     mock_publisher.publish.assert_not_called()
+
+
+def test_wake_on_input_touch_wakes_a_backlight_sleep() -> None:
+    service, mock_publisher, _, mock_dp, _, _ = _make_service(display_on=False)
+    mock_dp.sleeps_with_backlight.return_value = True
+    service.start()
+
+    service._handle_wake_event("touch")
+
+    mock_publisher.publish.assert_called_once_with(CommandEvent(command=Command.DISPLAY_ON))
+
+
+def test_wake_on_input_touch_respects_enabled_input_types() -> None:
+    service, mock_publisher, _, mock_dp, _, _ = _make_service(
+        display_on=False, enabled_input_types=["mouse", "keyboard"]
+    )
+    mock_dp.sleeps_with_backlight.return_value = True
+    service.start()
+
+    service._handle_wake_event("touch")
+
+    mock_publisher.publish.assert_not_called()
+
+
+def test_wake_on_input_touch_does_nothing_while_on() -> None:
+    service, mock_publisher, _, mock_dp, _, _ = _make_service(display_on=True)
+    mock_dp.sleeps_with_backlight.return_value = True
+    service.start()
+
+    service._handle_wake_event("touch")
+
+    mock_publisher.publish.assert_not_called()
+
+
+def test_wake_on_input_captures_touch_for_a_backlight_sleep() -> None:
+    service, _, mock_adapter, _, _, mock_subscriber = _make_service(display_on=True)
+    service.start()
+
+    mock_subscriber.subscribe.assert_any_call(DisplayPowerEvent, service._handle_display_power)
+    service._handle_display_power(DisplayPowerEvent(power_on=False, backlight_only=True))
+
+    mock_adapter.capture_touch.assert_called_once()
+
+
+def test_wake_on_input_does_not_capture_when_the_output_goes_off() -> None:
+    service, _, mock_adapter, _, _, _ = _make_service(display_on=True)
+    service.start()
+
+    service._handle_display_power(DisplayPowerEvent(power_on=False, backlight_only=False))
+
+    mock_adapter.capture_touch.assert_not_called()
+
+
+def test_wake_on_input_does_not_capture_when_touch_is_disabled() -> None:
+    service, _, mock_adapter, _, _, _ = _make_service(
+        display_on=True, enabled_input_types=["mouse"]
+    )
+    service.start()
+
+    service._handle_display_power(DisplayPowerEvent(power_on=False, backlight_only=True))
+
+    mock_adapter.capture_touch.assert_not_called()
+
+
+def test_wake_on_input_releases_touch_when_the_display_comes_on() -> None:
+    service, _, mock_adapter, _, _, _ = _make_service(display_on=False)
+    service.start()
+
+    service._handle_display_power(DisplayPowerEvent(power_on=True, backlight_only=True))
+    service._handle_display_power(DisplayPowerEvent(power_on=True))
+
+    assert mock_adapter.release_touch.call_count == 2
+
+
+def test_wake_on_input_releases_touch_when_touch_is_disabled_live() -> None:
+    service, _, mock_adapter, _, mock_repo, _ = _make_service(display_on=False)
+    service.start()
+    mock_repo.get_app_config.return_value = ["mouse", "keyboard"]
+
+    service._handle_state_event(
+        StateEvent(state=State.CONFIG_CHANGED, payload={"updated_sections": ["overlay"]})
+    )
+
+    mock_adapter.release_touch.assert_called_once()
+
+
+def test_wake_on_input_stop_unsubscribes_display_power() -> None:
+    service, _, _, _, _, mock_subscriber = _make_service()
+    service.start()
+
+    service.stop()
+
+    mock_subscriber.unsubscribe.assert_any_call(DisplayPowerEvent, service._handle_display_power)
 
 
 def test_wake_on_input_debounces_rapid_mouse_events() -> None:

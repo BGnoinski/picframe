@@ -144,9 +144,13 @@ class DisplayPowerEvent(Event):
     Attributes:
         power_on: ``True`` when the display was just turned on, ``False`` when
             it was just turned off.
+        backlight_only: ``True`` when only the backlight changed and the
+            output (with every surface on it, and the touch panel) stayed up,
+            so nothing needs rebuilding.
     """
 
     power_on: bool
+    backlight_only: bool = False
 
     @property
     def priority(self) -> int:
