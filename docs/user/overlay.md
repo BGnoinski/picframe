@@ -275,8 +275,9 @@ tab like any other plugin.
 
 Shows the frame's web address as a QR code, with the address written under it,
 so a phone can scan it to open the Remote, Upload and Settings pages. It sits
-in the top-left corner, opposite the clock, and is on by default: it appears
-with the clock when the frame is tapped and fades with the dock. The address
+in the top-left corner, opposite the clock, and is on by default. It has no
+dock icon: it shows whenever the dock is up and fades with it (its manifest
+uses the `with_dock` trigger). The address
 uses the frame's IP address and web port (`http://<ip>:9000/` by default); the
 frame checks the network when the overlay starts and then about once a minute
 as photos change, so it follows a Wi-Fi change. While the frame has no network
@@ -395,7 +396,7 @@ Manifest fields:
 | `name` | no | Human-readable display name shown in the web UI. |
 | `description` | no | Short description shown in the web UI. |
 | `icon` | no | Emoji or short label for the dock icon. |
-| `trigger` | no | Activation modes. A string or list of strings from `"icon"` (dock icon tap — the default, every plugin) and `"media_change"` (auto-show on each photo/video change, composable with `"icon"`; the panel wakes after the image blend and hides via auto-hide). A bare string is accepted for backward compatibility. |
+| `trigger` | no | Activation modes. A string or list of strings from `"icon"` (dock icon tap — the default, every plugin) and `"media_change"` (auto-show on each photo/video change, composable with `"icon"`; the panel wakes after the image blend and hides via auto-hide) and `"with_dock"` (no dock icon; the panel is always mounted and shows and hides with the dock). A bare string is accepted for backward compatibility. |
 | `position` | no | Default screen position, e.g. `"top-right"`. |
 | `size` | no | `{"w": int, "h": int}` preferred size in pixels. |
 | `requires` | no | Informational capability list, e.g. `["network"]`, `["map"]`. |

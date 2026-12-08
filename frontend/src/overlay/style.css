@@ -259,6 +259,12 @@ body {
   pointer-events: none;
 }
 
+/* Panels whose plugin uses the `with_dock` trigger (the web address QR) show
+ * while the dock is up and fade out with it. */
+#overlay-root.pf-root--dock-idle .pf-plugin-panel--with-dock {
+  opacity: 0;
+}
+
 /* Dock transport buttons + dividers (#763). Transport buttons reuse the
  * .pf-dock-icon sizing so they sit flush with the plugin icons; the divider
  * visually separates transport / plugins / danger groups. */

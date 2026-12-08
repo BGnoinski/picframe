@@ -22,6 +22,7 @@ import type {
   PluginEntry,
   PluginLayout
 } from './types'
+import { showsWithDock, WITH_DOCK_PANEL_CLASS } from './types'
 
 export interface DockCallbacks {
   /** Fired when the user changes which plugins are expanded (or collapses all). */
@@ -588,6 +589,12 @@ export class Dock {
     }
   }
 
+  /** Whether a plugin's panel follows the dock instead of its own icon. */
+  followsDock(id: string): boolean {
+    const plugin = this.plugins.find(p => p.id === id)
+    return !!plugin && showsWithDock(plugin)
+  }
+
   /** Whether a plugin id is currently enabled (loaded/active). */
   isPluginEnabled(id: string | null | undefined): id is string {
     return !!id && this.enabledPlugins.includes(id)
@@ -601,6 +608,7 @@ export class Dock {
    * set itself is unordered (membership is all that matters). */
   onScreenPluginIds(): string[] {
     return this.visiblePlugins.filter(id => {
+      if (this.followsDock(id)) return false
       const panel = this.root.querySelector<HTMLElement>(`#${CSS.escape(PANEL_ID_PREFIX + id)}`)
       if (!panel) return false
       return !panel.classList.contains('pf-plugin-panel--idle')
@@ -697,9 +705,11 @@ export class Dock {
       children.push(this.buildMediaTypesButton(this.mediaTypes))
     }
     children.push(this.buildConfirmButton(TRASH_ENTRY))
-    if (enabled.length > 0) {
+    // Panels that follow the dock have no icon of their own.
+    const withIcons = enabled.filter(p => !showsWithDock(p))
+    if (withIcons.length > 0) {
       children.push(this.buildDivider())
-      children.push(...enabled.map(p => this.buildIcon(p)))
+      children.push(...withIcons.map(p => this.buildIcon(p)))
     }
     children.push(this.buildDivider())
     children.push(this.buildBrightnessButton())
@@ -724,7 +734,7 @@ export class Dock {
     // Render one panel per visible plugin, ordered by layout z_order (stable
     // for equal z so manifest/dock order wins), each positioned by its anchor.
     const visible = enabled
-      .filter(p => this.visiblePlugins.includes(p.id))
+      .filter(p => showsWithDock(p) || this.visiblePlugins.includes(p.id))
       .sort((a, b) => this.layoutOf(a).z_order - this.layoutOf(b).z_order)
     const seen = new Set<string>()
     for (const plugin of visible) {
@@ -826,7 +836,8 @@ export class Dock {
     // and a brand-new panel has no `--idle` class to preserve.
     const wasIdle = panel.classList.contains('pf-plugin-panel--idle')
     panel.className = `pf-plugin-panel pf-anchor-${layout.position}`
-    if (wasIdle) panel.classList.add('pf-plugin-panel--idle')
+    if (showsWithDock(plugin)) panel.classList.add(WITH_DOCK_PANEL_CLASS)
+    else if (wasIdle) panel.classList.add('pf-plugin-panel--idle')
     panel.style.zIndex = String(layout.z_order)
     const design = plugin.size
     if (design) {

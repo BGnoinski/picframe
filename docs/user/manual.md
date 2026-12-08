@@ -967,9 +967,9 @@ independent of Picframe.
 
 The built-in **Web Address** overlay plugin shows the frame's web address as a
 QR code in the top-left corner, opposite the clock, so a phone can open the
-Remote, Upload and Settings pages by scanning it. It is on by default and,
-like the clock, appears when the frame is tapped and fades with the dock; its
-dock icon (a small QR code) shows or hides it. It uses the frame's IP address
+Remote, Upload and Settings pages by scanning it. It is on by default and has
+no dock icon: it shows whenever the dock is up (a tap on the frame) and fades
+with it. It uses the frame's IP address
 and web port, checks the network about once a minute, and asks for Wi-Fi when
 the frame is not connected. Frames set up before the panel existed get it
 turned on by a one-time config migration. Move or resize it like any other

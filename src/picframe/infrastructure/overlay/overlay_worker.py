@@ -227,6 +227,10 @@ class OverlayWorker:
         self._plugin_loader = PluginLoader(plugin_dir)
         self._opacity = 1.0
         self._config: dict[str, Any] = {}
+        # The last value of each (plugin id, key) pushed to the shell. The first
+        # push can arrive before the page has loaded (and a reload loses them),
+        # so they are replayed when the shell asks for its config.
+        self._plugin_data: dict[tuple[str, str], Any] = {}
         self._listener: Listener | None = None
         self._conn: Connection | None = None
         self._loop: Any = None
@@ -299,6 +303,7 @@ class OverlayWorker:
         elif isinstance(command, BrightnessResultCommand):
             self._push_brightness_to_shell(command.value)
         elif isinstance(command, PluginDataCommand):
+            self._plugin_data[(command.plugin_id, command.key)] = command.value
             self._push_plugin_data_to_shell(command.plugin_id, command.key, command.value)
         elif isinstance(command, ShutdownCommand):
             return False
@@ -579,6 +584,8 @@ class OverlayWorker:
             # if the shell itself logs — and the shell's TS does not) (#739).
             logger.info("Overlay bridge: __request_config received")
             self._push_config_to_shell()
+            for (plugin_id, key), value in self._plugin_data.items():
+                self._push_plugin_data_to_shell(plugin_id, key, value)
 
     def _build_shell_config(self) -> dict[str, Any]:
         """Build the config payload pushed to the JS shell.

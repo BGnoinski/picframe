@@ -858,3 +858,46 @@ describe('brightnessPercent', () => {
     expect(brightnessPercent(1.5)).toBe(100)
   })
 })
+
+describe('Dock with_dock panels (web address)', () => {
+  function addressPlugin(): PluginEntry {
+    return { ...makePlugin('address'), trigger: ['with_dock'], position: 'top-left' }
+  }
+
+  function panel(id: string): HTMLElement | null {
+    return content.querySelector<HTMLElement>(`#pf-plugin-panel-${id}`)
+  }
+
+  it('gets no dock icon but is always mounted, even when not in visible_plugins', () => {
+    apply({
+      enabled_plugins: ['a', 'address'],
+      visible_plugins: [],
+      _plugins: [makePlugin('a'), addressPlugin()]
+    })
+    expect(dockEl().querySelector('[data-plugin-id="address"]')).toBeNull()
+    expect(dockEl().querySelector('[data-plugin-id="a"]')).not.toBeNull()
+    expect(panel('address')).not.toBeNull()
+    expect(panel('address')!.classList.contains('pf-plugin-panel--with-dock')).toBe(true)
+    expect(panel('a')).toBeNull()
+  })
+
+  it('is not mounted when the plugin is disabled', () => {
+    apply({
+      enabled_plugins: ['a'],
+      visible_plugins: ['address'],
+      _plugins: [makePlugin('a'), addressPlugin()]
+    })
+    expect(panel('address')).toBeNull()
+  })
+
+  it('is left out of the on-screen plugin list sent to the Remote page', () => {
+    apply({
+      enabled_plugins: ['a', 'address'],
+      visible_plugins: ['a', 'address'],
+      _plugins: [makePlugin('a'), addressPlugin()]
+    })
+    expect(dock.onScreenPluginIds()).toEqual(['a'])
+    expect(dock.followsDock('address')).toBe(true)
+    expect(dock.followsDock('a')).toBe(false)
+  })
+})

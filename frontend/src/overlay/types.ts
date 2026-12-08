@@ -71,7 +71,8 @@ export interface PluginEntry {
   icon_svg?: string
   /** Activation modes (#757): `"icon"` = dock-activatable (every plugin);
    * `"media_change"` = auto-show on each media change (composable with
-   * `"icon"`). Absent means `["icon"]` (legacy/default). */
+   * `"icon"`); `"with_dock"` = no dock icon, the panel shows whenever the dock
+   * does and hides with it. Absent means `["icon"]` (legacy/default). */
   trigger?: string[]
   position: string
   /** Manifest design size `{ w, h }` in CSS px. A plugin with a `size` is in
@@ -229,3 +230,12 @@ export type StateMessage =
   | { type: 'MediaChangedEvent'; media: CurrentMedia }
   | { type: 'StateEvent'; state: string; payload?: unknown }
   | { type: 'SystemErrorEvent'; message: string; component: string }
+
+/** Whether a plugin's panel follows the dock (`"with_dock"` trigger): it has
+ * no dock icon, is always mounted, and shows and hides with the dock. */
+export function showsWithDock(plugin: Pick<PluginEntry, 'trigger'>): boolean {
+  return (plugin.trigger ?? []).includes('with_dock')
+}
+
+/** Class the dock puts on a `with_dock` panel; CSS hides it with the dock. */
+export const WITH_DOCK_PANEL_CLASS = 'pf-plugin-panel--with-dock'

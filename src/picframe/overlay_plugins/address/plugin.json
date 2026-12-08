@@ -3,7 +3,10 @@
   "name": "Web Address",
   "description": "The frame's web address as a QR code, so a phone can open the remote, uploads and settings.",
   "icon": "Q",
-  "trigger": "icon",
+  "trigger": "with_dock",
   "position": "top-left",
-  "size": { "w": 240, "h": 290 }
+  "size": {
+    "w": 240,
+    "h": 290
+  }
 }

@@ -347,4 +347,4 @@ def test_address_plugin_sits_opposite_the_clock() -> None:
     by_id = {d.id: d for d in loader.list_plugins()}
     assert by_id["clock"].position == "top-right"
     assert by_id["address"].position == "top-left"
-    assert by_id["address"].trigger == ["icon"]
+    assert by_id["address"].trigger == ["with_dock"]

@@ -33,6 +33,7 @@ def test_normalize_trigger_string_yields_single_element_list() -> None:
 
     assert normalize_trigger("icon") == ["icon"]
     assert normalize_trigger("media_change") == ["media_change"]
+    assert normalize_trigger("with_dock") == ["with_dock"]
 
 
 def test_normalize_trigger_list_preserves_order_and_dedupes() -> None:

@@ -1853,3 +1853,23 @@ def test_handle_brightness_result_and_plugin_data_reach_the_shell(
 
     assert brightness == [0.25]
     assert pushed == [("address", "address", {"url": "http://x/"})]
+
+
+def test_request_config_replays_plugin_data_sent_before_the_page_loaded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from picframe.core.renderers.overlay_ipc import PluginDataCommand
+
+    worker = make_worker()
+    pushed: list[tuple[str, str, Any]] = []
+    monkeypatch.setattr(worker, "_push_config_to_shell", lambda: None)
+    monkeypatch.setattr(
+        worker, "_push_plugin_data_to_shell", lambda p, k, v: pushed.append((p, k, v))
+    )
+    worker.handle_command(PluginDataCommand(plugin_id="address", key="address", value={"url": "a"}))
+    worker.handle_command(PluginDataCommand(plugin_id="address", key="address", value={"url": "b"}))
+    pushed.clear()
+
+    worker._handle_bridge_message({"action": "__request_config"})
+
+    assert pushed == [("address", "address", {"url": "b"})]

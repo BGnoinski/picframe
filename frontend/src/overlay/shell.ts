@@ -32,6 +32,7 @@ import {
   setVisiblePlugins
 } from './bridge'
 import { Dock, PLAYBACK_STATES } from './dock'
+import { WITH_DOCK_PANEL_CLASS } from './types'
 import { readEnv } from './env'
 import { InputRouter } from './input'
 import { StateClient } from './state-client'
@@ -512,6 +513,8 @@ export class OverlayShell {
     this.content
       .querySelectorAll<HTMLElement>(`[id^="${CSS.escape(PANEL_ID_PREFIX)}"]`)
       .forEach(panel => {
+        // Panels that follow the dock have no idle timer of their own.
+        if (panel.classList.contains(WITH_DOCK_PANEL_CLASS)) return
         ids.push(panel.id.slice(PANEL_ID_PREFIX.length))
       })
     return ids

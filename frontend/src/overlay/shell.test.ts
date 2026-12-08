@@ -766,3 +766,25 @@ describe('OverlayShell - dock media button', () => {
     expect(mediaButton()).toBeNull()
   })
 })
+
+describe('OverlayShell with_dock panels', () => {
+  it('follow the dock: no idle fade of their own, hidden only while the dock is', () => {
+    const address: PluginEntry = { ...makePlugin('address'), trigger: ['with_dock'] }
+    applyConfig({
+      enabled: true,
+      enabled_plugins: ['address'],
+      visible_plugins: [],
+      idle_hide_seconds: 5,
+      _plugins: [address]
+    })
+
+    expect(panel('address')?.classList.contains('pf-plugin-panel--with-dock')).toBe(true)
+    expect(root.classList.contains('pf-root--dock-idle')).toBe(false)
+
+    vi.advanceTimersByTime(60_000)
+    // The dock has hidden (the CSS hides the panel with it) but the panel never
+    // got its own idle class, so the next dock wake shows it again.
+    expect(root.classList.contains('pf-root--dock-idle')).toBe(true)
+    expect(isIdle('address')).toBe(false)
+  })
+})

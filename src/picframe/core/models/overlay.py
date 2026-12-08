@@ -44,9 +44,11 @@ OVERLAY_DISPLAY_MODES: tuple[str, ...] = ("persistent", "auto_hide")
 
 # Activation modes a plugin manifest ``trigger`` may name (#757). ``icon`` =
 # dock-activatable (the base behavior every plugin gets); ``media_change`` =
-# auto-show on each media change (composable with ``icon``). A bare string in a
-# manifest is treated as a single-element list for backward compatibility.
-OVERLAY_TRIGGERS: tuple[str, ...] = ("icon", "media_change")
+# auto-show on each media change (composable with ``icon``); ``with_dock`` =
+# no dock icon, the panel shows whenever the dock does and hides with it. A
+# bare string in a manifest is treated as a single-element list for backward
+# compatibility.
+OVERLAY_TRIGGERS: tuple[str, ...] = ("icon", "media_change", "with_dock")
 
 
 class PluginConfigError(ValueError):
@@ -70,7 +72,9 @@ class PluginDescriptor:
         trigger: Activation modes for the plugin (#757). A list of modes from
             :data:`OVERLAY_TRIGGERS`; ``"icon"`` = dock-activatable (the base
             behavior every plugin gets), ``"media_change"`` = auto-show on each
-            media change (composable with ``"icon"``). Existing manifests that
+            media change (composable with ``"icon"``), ``"with_dock"`` = no dock
+            icon; the panel is shown with the dock and hidden with it. Existing
+            manifests that
             use a bare string are normalized to a single-element list by the
             loader (:func:`normalize_trigger`) so they keep working.
         position: Default screen position (e.g. ``"top-right"``).
