@@ -412,11 +412,14 @@ def test_spa_routing_with_html_dir(tmp_path: Path) -> None:
     response = client.get("/some/vue/route")
     assert response.status_code == 200
     assert response.text == "<h1>Index</h1>"
+    # The page is re-checked on every load so an update shows straight away.
+    assert response.headers["cache-control"] == "no-cache"
 
     # Test assets route
     response = client.get("/assets/app.js")
     assert response.status_code == 200
     assert response.text == "console.log('app');"
+    assert "cache-control" not in response.headers
 
 
 def test_basic_auth_protects_settings_logs_and_admin_routes(tmp_path: Path) -> None:

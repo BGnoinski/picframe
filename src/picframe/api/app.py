@@ -3268,13 +3268,20 @@ def create_app(
         if assets_dir.exists():
             app.mount("/assets", StaticFiles(directory=assets_dir), name="assets")
 
+        # The page itself must be re-checked on every load: its asset names
+        # change with each build, and a browser that reuses an old copy after
+        # an update keeps showing the old web app. Hashed assets stay cacheable.
+        page_headers = {"Cache-Control": "no-cache"}
+
         # Catch-all route for SPA
         @app.get("/{full_path:path}", include_in_schema=False)
         async def serve_spa(full_path: str) -> FileResponse:
             requested_file = html_dir_path / full_path
             if full_path and requested_file.is_file():
+                if requested_file.suffix == ".html":
+                    return FileResponse(requested_file, headers=page_headers)
                 return FileResponse(requested_file)
-            return FileResponse(html_dir_path / "index.html")
+            return FileResponse(html_dir_path / "index.html", headers=page_headers)
     else:
         logger.warning(
             f"Frontend build directory not found at {html_dir_path}. Web UI will not be available."
