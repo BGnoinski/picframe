@@ -643,6 +643,36 @@ def test_renderer_config_updated_updates_time_fade_and_repushes(
         assert cmd.config["time_fade"] == 12.0
 
 
+def test_renderer_config_updated_skips_unchanged_config(
+    mock_publisher: MagicMock,
+    mock_subscriber: MagicMock,
+    plugin_loader: PluginLoader,
+    tmp_path,
+) -> None:
+    """A change the shell does not show (e.g. screen times) is not re-pushed.
+
+    Every push re-mounts the open panels, so the Settings panel would lose
+    the second of two edited times while the first one saves.
+    """
+    from picframe.core.events.dto import RendererConfig, RendererConfigUpdatedEvent
+
+    renderer = make_renderer(mock_publisher, mock_subscriber, plugin_loader, tmp_path)
+    renderer._running = True
+    renderer._overlay_config = {"enabled": True}
+    renderer._time_fade = 4.0
+    renderer._worker_config()  # what the worker was last given
+    with patch.object(renderer, "_send_command") as mock_send:
+        renderer._on_renderer_config_updated(
+            RendererConfigUpdatedEvent(config=RendererConfig(time_fade=4.0))
+        )
+        mock_send.assert_not_called()
+        renderer._on_renderer_config_updated(
+            RendererConfigUpdatedEvent(config=RendererConfig(time_fade=5.0))
+        )
+        mock_send.assert_called_once()
+        assert mock_send.call_args[0][0].config["time_fade"] == 5.0
+
+
 def test_renderer_config_updated_skips_push_when_not_running(
     mock_publisher: MagicMock,
     mock_subscriber: MagicMock,

@@ -399,6 +399,10 @@ class WebKitOverlayRenderer(IOverlayController):
         # config change re-sends the config only when the dock's media button
         # has something new to show.
         self._last_media_types: str | None = None
+        # The config most recently built for the worker. A push identical to
+        # it is skipped: every push re-mounts the open panels, which would
+        # throw away unsaved edits in the Settings panel.
+        self._last_worker_config: dict[str, Any] | None = None
         # Reads the brightness for the dock's slider (setting it goes through
         # ``Command.SET_BRIGHTNESS`` like the Remote page).
         self._display_power = display_power
@@ -501,6 +505,7 @@ class WebKitOverlayRenderer(IOverlayController):
             # the key is missing.
             config["media_types"] = media_types
         self._last_media_types = media_types
+        self._last_worker_config = config
         return config
 
     def _current_media_types(self) -> str | None:
@@ -1251,10 +1256,21 @@ class WebKitOverlayRenderer(IOverlayController):
         duration the shell waits before revealing a ``media_change`` panel.
         Appearance edits publish this event; we update the stored value and
         re-push so the new blend time takes effect without an overlay restart.
+        The event fires for every viewer/model change, so the push is skipped
+        when the built config equals the last one: a push re-mounts the open
+        panels, and the Settings panel would lose its unsaved times.
         """
         self._time_fade = float(event.config.time_fade)
-        if self._running:
-            self._send_command(SetConfigCommand(config=self._worker_config()))
+        if not self._running:
+            return
+        previous = self._last_worker_config
+        config = self._worker_config()
+        if config == previous:
+            # Most viewer/model edits (screen times, slide length, ...) do not
+            # change what the shell shows. Re-pushing would re-mount every
+            # open panel and lose the Settings panel's unsaved edits.
+            return
+        self._send_command(SetConfigCommand(config=config))
 
     def _on_render_command(self, event: RenderCommand) -> None:
         """Drive overlay opacity from video reveal render actions.
