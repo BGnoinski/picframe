@@ -212,6 +212,7 @@
     "loadMore": "Show more ({shown} of {total})",
     "empty": "Nothing here yet. Add photos and videos on the Upload page.",
     "download": "Download",
+    "downloadSelected": "Download ({count})",
     "openOriginal": "Open original",
     "restore": "Restore",
     "restored": "Restored: {count}. It will be back on the frame in a few seconds.",

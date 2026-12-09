@@ -552,6 +552,10 @@ the frame has shown it and when, and the folder it is in. **Download** saves
 the original file under its own name, and **Open original** opens it in a new
 tab.
 
+**Select** lets you tap several items. **Download (N)**, next to **Cancel**,
+saves them: one item downloads as itself, several come as one
+`picframe-media.zip` (files are stored uncompressed, up to 500 at a time).
+
 **Delete**, set apart below the other buttons in the details view, or **Select** followed by **Delete (N)** for
 several at once, moves the files into the recycle bin after a confirmation.
 They stop showing straight away; if one of them is on screen, the frame moves

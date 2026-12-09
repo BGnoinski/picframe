@@ -85,6 +85,14 @@ function downloadUrl(id: number): string {
   return `${fileUrl(id)}?download=true`
 }
 
+// One item downloads as itself; several come as one zip.
+const selectedDownloadUrl = computed(() => {
+  const ids = [...selected.value]
+  if (ids.length === 1) return downloadUrl(ids[0])
+  const query = ids.map(id => `ids=${id}`).join('&')
+  return `${apiBase}/library/download?${query}`
+})
+
 function binThumbnailUrl(name: string): string {
   return `${apiBase}/library/bin/${encodeURIComponent(name)}/thumbnail?size=${GRID_THUMBNAIL}`
 }
@@ -315,6 +323,23 @@ onMounted(() => {
           >
             {{ t('library.cancel') }}
           </button>
+          <a
+            v-if="selected.size > 0"
+            :href="selectedDownloadUrl"
+            download
+            class="inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            <ArrowDownTrayIcon class="mr-1.5 h-4 w-4" />
+            {{ t('library.downloadSelected', { count: selected.size }) }}
+          </a>
+          <span
+            v-else
+            class="inline-flex cursor-not-allowed items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 opacity-50 dark:border-gray-600 dark:text-gray-200"
+            aria-disabled="true"
+          >
+            <ArrowDownTrayIcon class="mr-1.5 h-4 w-4" />
+            {{ t('library.downloadSelected', { count: 0 }) }}
+          </span>
           <span class="mx-1 h-6 w-px bg-gray-300 dark:bg-gray-600" aria-hidden="true"></span>
           <button
             type="button"

@@ -212,6 +212,7 @@
     "loadMore": "Mehr anzeigen ({shown} von {total})",
     "empty": "Noch nichts hier. Fotos und Videos lassen sich auf der Upload-Seite hinzufuegen.",
     "download": "Herunterladen",
+    "downloadSelected": "Herunterladen ({count})",
     "openOriginal": "Original oeffnen",
     "restore": "Wiederherstellen",
     "restored": "Wiederhergestellt: {count}. In wenigen Sekunden wieder im Bilderrahmen.",

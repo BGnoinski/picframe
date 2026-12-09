@@ -93,6 +93,28 @@ describe('LibraryView', () => {
     expect(axios.post).not.toHaveBeenCalled()
   })
 
+  it('downloads the selection from beside Cancel', async () => {
+    const second = { ...item, id: 8, filename: 'dune.jpg' }
+    get.mockImplementation(async (url: string) =>
+      url.endsWith('/library/items')
+        ? { data: { items: [item, second], total: 2, photo_count: 2, video_count: 0 } }
+        : answer(url)
+    )
+    const view = await mountView()
+    buttonByText('Select').click()
+    await flushPromises()
+
+    await view.find('button[aria-label="beach.jpg"]').trigger('click')
+    const single = view.find('a[download]')
+    expect(single.text()).toBe('Download (1)')
+    expect(single.attributes('href')).toMatch(/\/library\/items\/7\/file\?download=true$/)
+
+    await view.find('button[aria-label="dune.jpg"]').trigger('click')
+    const several = view.find('a[download]')
+    expect(several.text()).toBe('Download (2)')
+    expect(several.attributes('href')).toMatch(/\/library\/download\?ids=7&ids=8$/)
+  })
+
   it('draws Cancel as an outlined button while selecting', async () => {
     await mountView()
     buttonByText('Select').click()

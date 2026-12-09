@@ -3508,6 +3508,44 @@ def test_library_file_download_is_an_attachment(tmp_path: Path) -> None:
     assert download.headers["content-disposition"] == 'attachment; filename="clip.mp4"'
 
 
+def test_library_download_zips_the_selected_files(tmp_path: Path) -> None:
+    import io
+    import zipfile
+
+    library = _LibraryFixture(tmp_path)
+    clip = library.add("clip.mp4", media_type="video")
+    photo = library.add("a.jpg")
+
+    response = library.client.get(
+        "/api/library/download", params=[("ids", clip), ("ids", photo), ("ids", clip)]
+    )
+
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/zip"
+    assert "picframe-media.zip" in response.headers["content-disposition"]
+    with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+        assert archive.namelist() == ["clip.mp4", "a.jpg"]
+        assert archive.read("clip.mp4") == b"video-bytes"
+        assert archive.read("a.jpg") == (library.pic_dir / "a.jpg").read_bytes()
+
+
+def test_library_download_rejects_missing_items(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    photo = library.add("a.jpg")
+
+    response = library.client.get("/api/library/download", params=[("ids", photo), ("ids", 999)])
+
+    assert response.status_code == 404
+
+
+def test_library_zip_names_stay_unique() -> None:
+    from picframe.api.app import _zip_arcnames
+
+    names = _zip_arcnames([Path("/a/IMG.jpg"), Path("/b/IMG.jpg"), Path("/c/img.JPG")])
+
+    assert names == ["IMG.jpg", "IMG (1).jpg", "img (2).JPG"]
+
+
 def test_library_trash_and_restore_round_trip(tmp_path: Path) -> None:
     library = _LibraryFixture(tmp_path)
     media_id = library.add("a.jpg")

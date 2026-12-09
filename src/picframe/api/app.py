@@ -11,6 +11,7 @@ import logging
 import mimetypes
 import shutil
 import subprocess
+import zipfile
 from collections.abc import Iterable, Iterator
 from dataclasses import asdict
 from pathlib import Path
@@ -563,6 +564,65 @@ def _parse_single_range(range_header: str, file_size: int) -> tuple[int, int]:
     if start >= file_size:
         raise _range_not_satisfiable(file_size)
     return start, end
+
+
+ZIP_COPY_CHUNK = 1024 * 1024
+LIBRARY_DOWNLOAD_MAX_ITEMS = 500
+
+
+class _ZipChunks:
+    """Write target for a streamed zip: collects bytes until they are drained."""
+
+    def __init__(self) -> None:
+        self._chunks: list[bytes] = []
+
+    def write(self, data: bytes) -> int:
+        self._chunks.append(bytes(data))
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+    def close(self) -> None:
+        pass
+
+    def drain(self) -> bytes:
+        data = b"".join(self._chunks)
+        self._chunks.clear()
+        return data
+
+
+def _zip_arcnames(paths: list[Path]) -> list[str]:
+    """Return a unique name inside the zip for each file, keeping its own name."""
+    used: set[str] = set()
+    names: list[str] = []
+    for path in paths:
+        name = path.name
+        counter = 1
+        while name.lower() in used:
+            name = f"{path.stem} ({counter}){path.suffix}"
+            counter += 1
+        used.add(name.lower())
+        names.append(name)
+    return names
+
+
+def _stream_zip(paths: list[Path]) -> Iterator[bytes]:
+    """Stream the files as a zip without building it on disk or in memory.
+
+    Photos and videos are already compressed, so they are stored as they are
+    and the frame only copies bytes. zipfile writes to an unseekable target
+    using data descriptors, so each chunk can be sent as soon as it is ready.
+    """
+    sink = _ZipChunks()
+    with zipfile.ZipFile(sink, mode="w", compression=zipfile.ZIP_STORED) as archive:
+        for path, arcname in zip(paths, _zip_arcnames(paths), strict=True):
+            with path.open("rb") as source, archive.open(arcname, "w", force_zip64=True) as target:
+                while chunk := source.read(ZIP_COPY_CHUNK):
+                    target.write(chunk)
+                    yield sink.drain()
+            yield sink.drain()
+    yield sink.drain()
 
 
 def _file_range_iterator(file_path: Path, start: int, end: int) -> Iterator[bytes]:
@@ -3181,6 +3241,33 @@ def create_app(
                 filename=file_path.name,
             )
         return _stream_file_response(request, file_path)
+
+    @app.get(
+        "/api/library/download",
+        tags=["Media library"],
+        summary="Download several media files as one zip",
+        description=(
+            "Streams the original files of the given items as an uncompressed zip "
+            f"(at most {LIBRARY_DOWNLOAD_MAX_ITEMS} items)."
+        ),
+        responses={**BAD_REQUEST_RESPONSE, **NOT_FOUND_RESPONSE},
+    )
+    def api_library_download(
+        ids: list[int] = Query(..., description="Media ids to include."),
+    ) -> StreamingResponse:
+        unique_ids = list(dict.fromkeys(ids))
+        if len(unique_ids) > LIBRARY_DOWNLOAD_MAX_ITEMS:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Download at most {LIBRARY_DOWNLOAD_MAX_ITEMS} items at a time.",
+            )
+        # Resolve every file first so a missing one fails before any bytes go out.
+        paths = [library_item_file(library_item_or_404(media_id)) for media_id in unique_ids]
+        return StreamingResponse(
+            _stream_zip(paths),
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="picframe-media.zip"'},
+        )
 
     @app.post(
         "/api/library/trash",
