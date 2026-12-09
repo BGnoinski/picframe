@@ -467,6 +467,7 @@ class ViewerConfig(BaseModel):
     display_schedule_enabled: bool = False
     display_on_time: str = "07:00"
     display_off_time: str = "22:00"
+    display_wake_timeout: int = Field(default=300, ge=0)
     use_glx: bool = False
     use_sdl2: bool = True
     mat_images: bool | float | str = False

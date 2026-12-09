@@ -36,6 +36,9 @@ SETTING_SLIDE_SECONDS = "slide_seconds"
 SETTING_PICTURE_FIT = "picture_fit"
 SETTING_MEDIA_TYPES = "media_types"
 SETTING_SCREEN_SCHEDULE = "screen_schedule"
+SETTING_SCREEN_OFF_TIME = "screen_off_time"
+SETTING_SCREEN_ON_TIME = "screen_on_time"
+SETTING_SCREEN_WAKE_TIMEOUT = "screen_wake_timeout"
 
 CLOCK_FORMATS = ("12h", "24h")
 # Time each picture stays on screen, offered as touch-friendly presets.
@@ -57,9 +60,15 @@ PICTURE_FITS: dict[str, dict[str, Any]] = {
 
 PASSWORD_MAX_LENGTH = 128
 _DEFAULT_TIME_DELAY = 60.0
-# The schedule times are set on the web Settings page; the panel shows them.
 _DEFAULT_SCREEN_ON_TIME = "07:00"
 _DEFAULT_SCREEN_OFF_TIME = "22:00"
+# How long a screen woken at night stays on: off, 5 minutes, 30 minutes, 1 hour.
+SCREEN_WAKE_TIMEOUT_CHOICES = (0, 300, 1800, 3600)
+_DEFAULT_SCREEN_WAKE_TIMEOUT = 300
+_SCREEN_TIME_KEYS = {
+    SETTING_SCREEN_OFF_TIME: "display_off_time",
+    SETTING_SCREEN_ON_TIME: "display_on_time",
+}
 _MAT_OFF_WORDS = {"false", "no", "off"}
 
 
@@ -128,12 +137,14 @@ class FrameSettings:
             SETTING_SCREEN_SCHEDULE: self._config.get_app_config_bool(
                 "viewer.display_schedule_enabled", False
             ),
-            "screen_off_time": str(
+            SETTING_SCREEN_OFF_TIME: str(
                 self._config.get_app_config("viewer.display_off_time", _DEFAULT_SCREEN_OFF_TIME)
             ),
-            "screen_on_time": str(
+            SETTING_SCREEN_ON_TIME: str(
                 self._config.get_app_config("viewer.display_on_time", _DEFAULT_SCREEN_ON_TIME)
             ),
+            SETTING_SCREEN_WAKE_TIMEOUT: self._screen_wake_timeout(),
+            "screen_wake_timeout_choices": list(SCREEN_WAKE_TIMEOUT_CHOICES),
             "password_set": auth.enabled and auth.password_set,
             "protection": auth.scope,
         }
@@ -218,6 +229,22 @@ class FrameSettings:
                 {"viewer.display_schedule_enabled": value},
                 {"viewer": {"display_schedule_enabled": value}},
             )
+        if setting in _SCREEN_TIME_KEYS:
+            hhmm = self._screen_time(value)
+            key = _SCREEN_TIME_KEYS[setting]
+            return _ConfigChange({f"viewer.{key}": hhmm}, {"viewer": {key: hhmm}})
+        if setting == SETTING_SCREEN_WAKE_TIMEOUT:
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, (int, float))
+                or value not in SCREEN_WAKE_TIMEOUT_CHOICES
+            ):
+                raise FrameSettingsError("screen_wake_timeout must be one of the offered choices.")
+            seconds = int(value)
+            return _ConfigChange(
+                {"viewer.display_wake_timeout": seconds},
+                {"viewer": {"display_wake_timeout": seconds}},
+            )
         raise FrameSettingsError(f"Unknown setting: {setting!r}")
 
     def media_types(self) -> str:
@@ -234,6 +261,32 @@ class FrameSettings:
         if not math.isfinite(seconds) or seconds not in SLIDE_SECONDS_CHOICES:
             raise FrameSettingsError("slide_seconds must be one of the offered choices.")
         return seconds
+
+    @staticmethod
+    def _screen_time(value: Any) -> str:
+        """Validate an ``HH:MM`` time of day and return it zero-padded."""
+        text = value.strip() if isinstance(value, str) else ""
+        hours, sep, minutes = text.partition(":")
+        if (
+            sep != ":"
+            or not hours.isdigit()
+            or not minutes.isdigit()
+            or len(hours) > 2
+            or len(minutes) != 2
+            or int(hours) > 23
+            or int(minutes) > 59
+        ):
+            raise FrameSettingsError("Screen times must be HH:MM, for example 22:00.")
+        return f"{int(hours):02d}:{minutes}"
+
+    def _screen_wake_timeout(self) -> int:
+        raw = self._config.get_app_config(
+            "viewer.display_wake_timeout", _DEFAULT_SCREEN_WAKE_TIMEOUT
+        )
+        try:
+            return max(0, int(float(raw)))
+        except (TypeError, ValueError):
+            return _DEFAULT_SCREEN_WAKE_TIMEOUT
 
     def _clock_format(self) -> str:
         raw = self._config.get_app_config("overlay.plugin_config.clock.clock_format", "24h")

@@ -112,6 +112,10 @@
     "display_off_time": {
       "type": "string"
     },
+    "display_wake_timeout": {
+      "type": "integer",
+      "options": [0, 300, 1800, 3600]
+    },
     "use_glx": {
       "type": "boolean"
     },

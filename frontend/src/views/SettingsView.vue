@@ -152,6 +152,13 @@ const serviceRestartViewerKeys = ['use_glx', 'use_sdl2']
 // picture renderer cannot follow a live change of the screen size.
 const serviceRestartViewerValueKeys = ['display_rotation']
 const displayRotationOptions = [0, 90, 180, 270]
+const displayWakeTimeoutOptions = [0, 300, 1800, 3600]
+
+function wakeTimeoutLabel(seconds: number): string {
+  if (seconds <= 0) return t('settings.displayWakeTimeoutOff')
+  if (seconds === 3600) return t('settings.displayWakeTimeoutHour')
+  return t('settings.displayWakeTimeoutMinutes', { count: Math.round(seconds / 60) })
+}
 const mediaTypesOptions = ['all', 'images', 'videos'] as const
 const displaySleepOptions = ['auto', 'backlight', 'output'] as const
 const authScopeOptions = computed(() => [
@@ -1028,6 +1035,32 @@ function setBackgroundColor(event: Event) {
                   type="time"
                   class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
                 />
+              </FieldRow>
+              <FieldRow
+                v-if="localConfig.viewer.display_schedule_enabled"
+                :label="formatLabel('display_wake_timeout')"
+                :help="sectionHelp('viewer', 'display_wake_timeout')"
+              >
+                <select
+                  v-model.number="localConfig.viewer.display_wake_timeout"
+                  class="block w-full rounded-lg border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 dark:border-gray-600 dark:bg-gray-700 dark:text-white"
+                >
+                  <option
+                    v-if="
+                      !displayWakeTimeoutOptions.includes(localConfig.viewer.display_wake_timeout)
+                    "
+                    :value="localConfig.viewer.display_wake_timeout"
+                  >
+                    {{ wakeTimeoutLabel(localConfig.viewer.display_wake_timeout) }}
+                  </option>
+                  <option
+                    v-for="seconds in displayWakeTimeoutOptions"
+                    :key="seconds"
+                    :value="seconds"
+                  >
+                    {{ wakeTimeoutLabel(seconds) }}
+                  </option>
+                </select>
               </FieldRow>
             </SettingsSection>
 

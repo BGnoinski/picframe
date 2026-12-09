@@ -348,6 +348,9 @@
     "clockCustomFormat": "Benutzerdefiniertes Uhrformat",
     "clockExtraSourceOff": "Aus",
     "displayRotationOption": "{degrees} Grad",
+    "displayWakeTimeoutOff": "Aus (bleibt bis zum nächsten Wechsel an)",
+    "displayWakeTimeoutMinutes": "{count} Minuten",
+    "displayWakeTimeoutHour": "1 Stunde",
     "mediaTypesOptions": {
       "all": "Fotos und Videos",
       "images": "Nur Fotos",
@@ -696,6 +699,7 @@
       "display_schedule_enabled": "default=False, Das Display täglich um display_off_time aus- und um display_on_time wieder einschalten. Manuelles Umschalten gilt bis zum nächsten geplanten Wechsel.",
       "display_on_time": "default=07:00, Lokale Uhrzeit, zu der das Display eingeschaltet wird.",
       "display_off_time": "default=22:00, Lokale Uhrzeit, zu der das Display ausgeschaltet wird. Gleiche Zeiten lassen das Display an.",
+      "display_wake_timeout": "default=300, Sekunden, die ein in der Ruhezeit geweckter Bildschirm (Tippen oder Fernbedienung) an bleibt, bevor der Zeitplan ihn wieder ausschaltet. Aus lässt ihn bis zum nächsten geplanten Wechsel an.",
       "use_glx": "default=False. Set to True on linux with xserver running. NB use_sdl2 might need to be False for this to work.",
       "use_sdl2": "default=True. pysdl2 can use display without xserver, it should be installed as a dependency of pi3d but might need `sudo apt install libsdl2-dev` if picframe gives errors about missing sdl2",
       "mat_images": "default=0.01, True, automatically mat all images. False, don't automatically mat any images. Real value, auto-mat all images with aspect ratio difference > than value",

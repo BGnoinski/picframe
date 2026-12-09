@@ -92,6 +92,8 @@ def test_snapshot_reports_current_values(settings: FrameSettings) -> None:
         "screen_schedule": False,
         "screen_off_time": "22:00",
         "screen_on_time": "07:00",
+        "screen_wake_timeout": 300,
+        "screen_wake_timeout_choices": [0, 300, 1800, 3600],
         "password_set": False,
         "protection": "none",
     }
@@ -137,6 +139,30 @@ def test_snapshot_reports_current_values(settings: FrameSettings) -> None:
             False,
             {"viewer.display_schedule_enabled": False},
             {"viewer": {"display_schedule_enabled": False}},
+        ),
+        (
+            "screen_off_time",
+            "23:30",
+            {"viewer.display_off_time": "23:30"},
+            {"viewer": {"display_off_time": "23:30"}},
+        ),
+        (
+            "screen_on_time",
+            "06:15",
+            {"viewer.display_on_time": "06:15"},
+            {"viewer": {"display_on_time": "06:15"}},
+        ),
+        (
+            "screen_wake_timeout",
+            1800,
+            {"viewer.display_wake_timeout": 1800},
+            {"viewer": {"display_wake_timeout": 1800}},
+        ),
+        (
+            "screen_wake_timeout",
+            0,
+            {"viewer.display_wake_timeout": 0},
+            {"viewer": {"display_wake_timeout": 0}},
         ),
     ],
 )
@@ -219,6 +245,15 @@ def test_picture_fit_names_the_current_combination(
         ("screen_schedule", "true"),
         ("screen_schedule", 1),
         ("screen_schedule", None),
+        ("screen_off_time", "24:00"),
+        ("screen_off_time", "22:60"),
+        ("screen_off_time", "10pm"),
+        ("screen_off_time", "22:0"),
+        ("screen_on_time", 700),
+        ("screen_on_time", None),
+        ("screen_wake_timeout", 600),
+        ("screen_wake_timeout", "300"),
+        ("screen_wake_timeout", True),
         ("viewer.fit", True),
         ("http.password", "x"),
     ],
@@ -321,3 +356,16 @@ def test_snapshot_reports_the_screen_schedule_times(
     assert snapshot["screen_schedule"] is True
     assert snapshot["screen_off_time"] == "23:30"
     assert snapshot["screen_on_time"] == "06:15"
+
+
+def test_screen_time_is_stored_zero_padded(settings: FrameSettings, config: MemoryConfig) -> None:
+    snapshot = settings.set_value("screen_on_time", "7:05")
+    assert config.values["viewer.display_on_time"] == "07:05"
+    assert snapshot["screen_on_time"] == "07:05"
+
+
+def test_snapshot_reports_a_stored_wake_timeout(
+    settings: FrameSettings, config: MemoryConfig
+) -> None:
+    config.values["viewer.display_wake_timeout"] = "3600"
+    assert settings.snapshot()["screen_wake_timeout"] == 3600

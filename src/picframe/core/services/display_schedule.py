@@ -22,6 +22,9 @@ logger = logging.getLogger(__name__)
 
 # Checks after a scheduled switch that may resend it if the display did not change.
 MAX_COMMAND_RETRIES = 5
+# Seconds a display woken during the off hours (a tap, the Remote) stays on
+# before the schedule turns it off again; 0 leaves it on until the next switch.
+DEFAULT_WAKE_TIMEOUT_SECONDS = 300
 
 
 class DisplayScheduleService:
@@ -36,7 +39,9 @@ class DisplayScheduleService:
     If a display adapter is given, the next few checks after a scheduled switch
     confirm the display really changed and resend the command if it did not,
     e.g. because the compositor was not ready at boot. Once the display state
-    matches, later manual toggles are left alone.
+    matches, later manual toggles are left alone, except that a display turned
+    on during the off hours goes back off after ``viewer.display_wake_timeout``
+    seconds (0 disables this).
     """
 
     def __init__(
@@ -69,6 +74,8 @@ class DisplayScheduleService:
         self._scheduled_on: bool | None = None
         self._retries_left = 0
         self._invalid_times: tuple[str, str] | None = None
+        # When the display was first seen on during the off hours.
+        self._woken_at: datetime | None = None
 
     def start(self) -> None:
         """Start the background worker thread."""
@@ -147,6 +154,7 @@ class DisplayScheduleService:
             # Forget the last state so re-enabling applies the schedule again.
             self._scheduled_on = None
             self._retries_left = 0
+            self._woken_at = None
             return
 
         on_value = self._config_repo.get_app_config("viewer.display_on_time", "07:00")
@@ -168,10 +176,12 @@ class DisplayScheduleService:
         scheduled_on = self.is_on_period(self._clock().time(), on_time, off_time)
         if scheduled_on == self._scheduled_on:
             self._retry_unconfirmed(scheduled_on)
+            self._sleep_after_wake(scheduled_on)
             return
 
         self._scheduled_on = scheduled_on
         self._retries_left = MAX_COMMAND_RETRIES
+        self._woken_at = None
         logger.info(f"DisplayScheduleService: Scheduled display {'on' if scheduled_on else 'off'}.")
         self._publish(scheduled_on)
 
@@ -189,6 +199,42 @@ class DisplayScheduleService:
             "resending the scheduled command."
         )
         self._publish(scheduled_on)
+
+    def wake_timeout_seconds(self) -> int:
+        """Return the configured wake timeout in seconds (0 means disabled)."""
+        raw = self._config_repo.get_app_config(
+            "viewer.display_wake_timeout", DEFAULT_WAKE_TIMEOUT_SECONDS
+        )
+        try:
+            seconds = int(float(raw))
+        except (TypeError, ValueError):
+            return DEFAULT_WAKE_TIMEOUT_SECONDS
+        return max(0, seconds)
+
+    def _sleep_after_wake(self, scheduled_on: bool) -> None:
+        """Turn a display woken during the off hours back off after the timeout."""
+        if scheduled_on or self._display_power is None or self._retries_left > 0:
+            # On hours, no way to see the display, or the scheduled switch
+            # itself is still being confirmed.
+            self._woken_at = None
+            return
+        timeout = self.wake_timeout_seconds()
+        if timeout <= 0 or not self._display_power.is_on():
+            self._woken_at = None
+            return
+        now = self._clock()
+        if self._woken_at is None:
+            self._woken_at = now
+            return
+        if (now - self._woken_at).total_seconds() < timeout:
+            return
+        self._woken_at = None
+        logger.info(
+            "DisplayScheduleService: Display was woken during the off hours; "
+            "turning it off again after %s seconds.",
+            timeout,
+        )
+        self._publish(False)
 
     def _publish(self, scheduled_on: bool) -> None:
         command = Command.DISPLAY_ON if scheduled_on else Command.DISPLAY_OFF

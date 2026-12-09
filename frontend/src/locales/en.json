@@ -348,6 +348,9 @@
     "clockCustomFormat": "Custom clock format",
     "clockExtraSourceOff": "Off",
     "displayRotationOption": "{degrees} degrees",
+    "displayWakeTimeoutOff": "Disabled (stay on until the next switch)",
+    "displayWakeTimeoutMinutes": "{count} minutes",
+    "displayWakeTimeoutHour": "1 hour",
     "mediaTypesOptions": {
       "all": "Photos and videos",
       "images": "Photos only",
@@ -696,6 +699,7 @@
       "display_schedule_enabled": "default=False, Turn the display off at display_off_time and back on at display_on_time every day. A manual display toggle holds until the next scheduled switch.",
       "display_on_time": "default=07:00, Local time the display turns on.",
       "display_off_time": "default=22:00, Local time the display turns off. Equal on and off times leave the display on.",
+      "display_wake_timeout": "default=300, Seconds a display woken during the off hours (a tap or the Remote) stays on before the schedule turns it off again. Disabled leaves it on until the next scheduled switch.",
       "use_glx": "default=False. Set to True on linux with xserver running. NB use_sdl2 might need to be False for this to work.",
       "use_sdl2": "default=True. pysdl2 can use display without xserver, it should be installed as a dependency of pi3d but might need `sudo apt install libsdl2-dev` if picframe gives errors about missing sdl2",
       "mat_images": "default=0.01, True, automatically mat all images. False, don't automatically mat any images. Real value, auto-mat all images with aspect ratio difference > than value",

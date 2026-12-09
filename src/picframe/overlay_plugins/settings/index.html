@@ -65,6 +65,10 @@
     }
     .pf-set__field--empty { color: var(--muted); font-family: inherit; }
     .pf-set__field--active { outline: 3px solid var(--accent); }
+    .pf-set__time { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+    .pf-set__time-label { width: 130px; flex: none; color: var(--muted); font-size: 24px; }
+    .pf-set__time button { flex: none; min-width: 84px; padding: 0 10px; font-size: 22px; }
+    .pf-set__time-value { flex: 1; text-align: center; font-size: 34px; font-weight: 700; font-variant-numeric: tabular-nums; }
     .pf-set__actions { display: flex; gap: 16px; margin-top: auto; padding-top: 20px; }
     .pf-set__actions button { flex: 1; min-height: 80px; }
   </style>
@@ -105,6 +109,17 @@
         <div class="pf-set__label">Turn the screen off at night</div>
         <div class="pf-set__choices" id="scheduleChoices"></div>
         <div class="pf-set__note" id="scheduleNote"></div>
+        <div class="pf-set__sub" id="scheduleDetails" hidden>
+          <div id="scheduleTimes"></div>
+          <div class="pf-set__row" id="scheduleSave" hidden>
+            <button type="button" id="scheduleCancel">Cancel</button>
+            <button type="button" class="pf-set__primary" id="scheduleSaveBtn">Save times</button>
+          </div>
+          <div class="pf-set__sub">
+            <div class="pf-set__label">When tapped at night, stay on for</div>
+            <div class="pf-set__choices" id="wakeChoices"></div>
+          </div>
+        </div>
       </div>
 
       <div class="pf-set__section">
@@ -321,6 +336,130 @@
         return (hour < 10 ? "0" : "") + hour + ":" + match[2];
       }
 
+      // --- Screen schedule times ---
+
+      var TIME_STEPS = [
+        { minutes: -60, label: "-1 h" },
+        { minutes: -15, label: "-15" },
+        { minutes: 15, label: "+15" },
+        { minutes: 60, label: "+1 h" }
+      ];
+      // Times being edited, as "HH:MM"; null while they match the frame's.
+      var timeDraft = null;
+
+      function toMinutes(hhmm) {
+        var match = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ""));
+        return match ? Number(match[1]) * 60 + Number(match[2]) : 0;
+      }
+
+      function fromMinutes(total) {
+        var day = 24 * 60;
+        var minutes = ((total % day) + day) % day;
+        var hours = Math.floor(minutes / 60);
+        var rest = minutes % 60;
+        return (hours < 10 ? "0" : "") + hours + ":" + (rest < 10 ? "0" : "") + rest;
+      }
+
+      // Moves a time by a step, landing on the step's grid so 22:10 + 15
+      // gives 22:15 rather than 22:25.
+      function stepTime(hhmm, step) {
+        var minutes = toMinutes(hhmm);
+        var size = Math.abs(step);
+        var snapped = step > 0
+          ? Math.floor(minutes / size) * size + size
+          : Math.ceil(minutes / size) * size - size;
+        return fromMinutes(snapped);
+      }
+
+      function currentTimes() {
+        return timeDraft || { off: settings.screen_off_time, on: settings.screen_on_time };
+      }
+
+      function timeRow(label, which) {
+        var row = document.createElement("div");
+        row.className = "pf-set__time";
+        var name = document.createElement("div");
+        name.className = "pf-set__time-label";
+        name.textContent = label;
+        row.appendChild(name);
+        var value = document.createElement("div");
+        value.className = "pf-set__time-value";
+        value.dataset.time = which;
+        value.textContent = clockTime(currentTimes()[which]);
+        TIME_STEPS.forEach(function (step, index) {
+          var btn = document.createElement("button");
+          btn.type = "button";
+          btn.textContent = step.label;
+          btn.disabled = busy;
+          btn.dataset.step = which + ":" + step.minutes;
+          btn.addEventListener("click", function () {
+            var next = currentTimes();
+            var draft = { off: next.off, on: next.on };
+            draft[which] = stepTime(draft[which], step.minutes);
+            timeDraft = (draft.off === settings.screen_off_time && draft.on === settings.screen_on_time)
+              ? null
+              : draft;
+            render();
+          });
+          if (index === 2) row.appendChild(value);
+          row.appendChild(btn);
+        });
+        return row;
+      }
+
+      function saveTimes() {
+        if (!timeDraft) return;
+        var draft = timeDraft;
+        var done = "The screen turns off at " + clockTime(draft.off) + " and back on at " + clockTime(draft.on) + ".";
+        var saveOn = function () {
+          if (draft.on !== settings.screen_on_time) {
+            send("set", { setting: "screen_on_time", value: draft.on }, done, function () { timeDraft = null; });
+          } else {
+            timeDraft = null;
+            setStatus(done, "ok");
+            render();
+          }
+        };
+        if (draft.off !== settings.screen_off_time) {
+          send("set", { setting: "screen_off_time", value: draft.off }, done, saveOn);
+        } else {
+          saveOn();
+        }
+      }
+
+      function wakeLabel(seconds) {
+        if (seconds <= 0) return "Until morning";
+        if (seconds === 3600) return "1 hour";
+        return Math.round(seconds / 60) + " min";
+      }
+
+      function renderSchedule() {
+        var on = Boolean(settings.screen_schedule);
+        var times = currentTimes();
+        document.getElementById("scheduleNote").textContent = on
+          ? "Off at " + clockTime(times.off) + ", back on at " + clockTime(times.on) + "."
+          : "Off at " + clockTime(settings.screen_off_time) + ", back on at " + clockTime(settings.screen_on_time) + " when turned on.";
+        document.getElementById("scheduleDetails").hidden = !on;
+        var timesEl = document.getElementById("scheduleTimes");
+        timesEl.innerHTML = "";
+        timesEl.appendChild(timeRow("Off at", "off"));
+        timesEl.appendChild(timeRow("On at", "on"));
+        document.getElementById("scheduleSave").hidden = !timeDraft;
+        document.getElementById("scheduleSaveBtn").disabled = busy;
+        var wakeOptions = (settings.screen_wake_timeout_choices || []).map(function (seconds) {
+          return { value: seconds, label: wakeLabel(seconds) };
+        });
+        choices(document.getElementById("wakeChoices"), wakeOptions, settings.screen_wake_timeout, function (value, label) {
+          change(
+            "screen_wake_timeout",
+            value,
+            value > 0
+              ? "A screen woken at night turns off again after " + label + "."
+              : "A screen woken at night stays on until morning."
+          );
+        });
+      }
+
       function uploadUrl(host, port) {
         return "http://" + host + (port && port !== 80 ? ":" + port : "") + "/upload";
       }
@@ -436,9 +575,7 @@
             value ? "The screen turns off at " + offAt + " and back on at " + onAt + "." : "The screen stays on at night."
           );
         });
-        document.getElementById("scheduleNote").textContent =
-          "Off at " + offAt + ", back on at " + onAt + ". A tap turns it on early. " +
-          "Change the times on the web Settings page.";
+        renderSchedule();
 
         onOff(document.getElementById("uploadChoices"), Boolean(settings.uploads), function (value) {
           change("uploads", value, value ? "Photo uploads are on." : "Photo uploads are off.");
@@ -545,6 +682,11 @@
         });
       });
       document.getElementById("close").addEventListener("click", closePanel);
+      document.getElementById("scheduleSaveBtn").addEventListener("click", saveTimes);
+      document.getElementById("scheduleCancel").addEventListener("click", function () {
+        timeDraft = null;
+        render();
+      });
       // Any touch, click or key press inside the panel restarts the countdown.
       document.addEventListener("pointerdown", armIdleClose, true);
       document.addEventListener("keydown", armIdleClose, true);

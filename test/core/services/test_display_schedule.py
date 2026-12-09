@@ -152,7 +152,11 @@ def test_start_stop(mock_config_repo: MagicMock) -> None:
     assert not service._thread.is_alive()
 
 
-def test_resends_scheduled_command_until_display_changes(mock_config_repo: MagicMock) -> None:
+def test_resends_scheduled_command_until_display_changes(
+    mock_config_repo: MagicMock, schedule_values: dict[str, Any]
+) -> None:
+    # Only the resend checks read the display here (no wake timeout).
+    schedule_values["viewer.display_wake_timeout"] = 0
     clock = FakeClock(23)
     publisher = MagicMock()
     display = MagicMock()
@@ -201,3 +205,105 @@ def test_gives_up_resending_after_max_retries(mock_config_repo: MagicMock) -> No
         service.check_schedule()
 
     assert published_commands(publisher) == [Command.DISPLAY_OFF] * (MAX_COMMAND_RETRIES + 1)
+
+
+def _woken_display_service(
+    mock_config_repo: MagicMock, clock: FakeClock
+) -> tuple[DisplayScheduleService, MagicMock, MagicMock]:
+    publisher = MagicMock()
+    display = MagicMock()
+    display.is_on.return_value = False
+    service = DisplayScheduleService(
+        publisher, mock_config_repo, clock=clock, display_power=display
+    )
+    service.check_schedule()  # scheduled off
+    service.check_schedule()  # confirmed off
+    publisher.reset_mock()
+    return service, publisher, display
+
+
+def test_display_woken_at_night_goes_back_off_after_the_timeout(
+    mock_config_repo: MagicMock, schedule_values: dict[str, Any]
+) -> None:
+    schedule_values["viewer.display_wake_timeout"] = 300
+    clock = FakeClock(23)
+    service, publisher, display = _woken_display_service(mock_config_repo, clock)
+
+    display.is_on.return_value = True  # a tap woke it
+    service.check_schedule()  # first seen on
+    clock.set(23, 4)
+    service.check_schedule()
+    assert published_commands(publisher) == []
+
+    clock.set(23, 5)
+    service.check_schedule()
+    assert published_commands(publisher) == [Command.DISPLAY_OFF]
+
+
+def test_wake_timeout_restarts_after_the_display_sleeps_again(
+    mock_config_repo: MagicMock, schedule_values: dict[str, Any]
+) -> None:
+    schedule_values["viewer.display_wake_timeout"] = 300
+    clock = FakeClock(23)
+    service, publisher, display = _woken_display_service(mock_config_repo, clock)
+
+    display.is_on.return_value = True
+    service.check_schedule()
+    display.is_on.return_value = False  # turned off by hand at 23:02
+    clock.set(23, 2)
+    service.check_schedule()
+    display.is_on.return_value = True  # woken again at 23:04
+    clock.set(23, 4)
+    service.check_schedule()
+    clock.set(23, 8)
+    service.check_schedule()
+    assert published_commands(publisher) == []
+
+    clock.set(23, 9)
+    service.check_schedule()
+    assert published_commands(publisher) == [Command.DISPLAY_OFF]
+
+
+def test_wake_timeout_zero_leaves_a_woken_display_on(
+    mock_config_repo: MagicMock, schedule_values: dict[str, Any]
+) -> None:
+    schedule_values["viewer.display_wake_timeout"] = "0"
+    clock = FakeClock(23)
+    service, publisher, display = _woken_display_service(mock_config_repo, clock)
+
+    display.is_on.return_value = True
+    for hour in (23, 0, 3, 6):
+        clock.now = clock.now.replace(hour=hour)
+        service.check_schedule()
+
+    assert published_commands(publisher) == []
+
+
+def test_wake_timeout_does_not_apply_during_on_hours(mock_config_repo: MagicMock) -> None:
+    clock = FakeClock(12)
+    publisher = MagicMock()
+    display = MagicMock()
+    display.is_on.return_value = True
+    service = DisplayScheduleService(
+        publisher, mock_config_repo, clock=clock, display_power=display
+    )
+
+    service.check_schedule()  # scheduled on
+    for minute in (10, 30, 50):
+        clock.set(12, minute)
+        service.check_schedule()
+
+    assert published_commands(publisher) == [Command.DISPLAY_ON]
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected"),
+    [(None, 300), ("1800", 1800), (3600.0, 3600), ("junk", 300), (-5, 0)],
+)
+def test_wake_timeout_seconds_reads_the_setting(
+    mock_config_repo: MagicMock, schedule_values: dict[str, Any], raw: object, expected: int
+) -> None:
+    if raw is not None:
+        schedule_values["viewer.display_wake_timeout"] = raw
+    service = DisplayScheduleService(MagicMock(), mock_config_repo)
+    assert service.wake_timeout_seconds() == expected

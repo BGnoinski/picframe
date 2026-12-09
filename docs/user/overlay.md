@@ -304,8 +304,12 @@ on the web Settings page:
   Custom until you pick one. The picture on screen is redrawn with the new fit.
 - **Clock**: 12-hour or 24-hour (the clock widget's Hour format).
 - **Turn the screen off at night**: turns the display schedule
-  (`viewer.display_schedule_enabled`) on or off, and shows its off and on times
-  in the clock's format. The times themselves are set on the web Settings page.
+  (`viewer.display_schedule_enabled`) on or off. While it is on, the off and on
+  times (`viewer.display_off_time`, `viewer.display_on_time`) can be moved in
+  15-minute or 1-hour steps and are saved with Save times, and **When tapped at
+  night, stay on for** sets `viewer.display_wake_timeout`: 5 min, 30 min,
+  1 hour, or Until morning (0, the screen stays on until the next scheduled
+  switch).
 - **Photo uploads from phones**: turns `model.ingest_enabled` on or off. While
   on, the panel shows the upload page address and a QR code for it.
 - **Web password**: shows whether the web pages ask for a password. Set

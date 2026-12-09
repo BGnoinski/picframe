@@ -127,3 +127,23 @@ def test_frontend_config_schema_lists_media_types() -> None:
         "type": "select",
         "options": ["all", "images", "videos"],
     }
+
+
+def test_viewer_display_wake_timeout_default_matches_seed_config() -> None:
+    seed_path = Path(__file__).parents[2] / "src" / "picframe" / "config" / "default_config.yaml"
+    seed_viewer = yaml.safe_load(seed_path.read_text(encoding="utf-8"))["viewer"]
+
+    assert AppConfig().viewer.display_wake_timeout == 300
+    assert seed_viewer["display_wake_timeout"] == 300
+    with pytest.raises(ValidationError):
+        AppConfig(viewer={"display_wake_timeout": -1})
+
+
+def test_frontend_config_schema_lists_display_wake_timeout() -> None:
+    schema_path = Path(__file__).parents[2] / "frontend" / "src" / "configSchema.json"
+    schema = json.loads(schema_path.read_text(encoding="utf-8"))
+
+    assert schema["viewer"]["display_wake_timeout"] == {
+        "type": "integer",
+        "options": [0, 300, 1800, 3600],
+    }

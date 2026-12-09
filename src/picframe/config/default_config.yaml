@@ -65,6 +65,10 @@ viewer:
   display_schedule_enabled: false
   display_on_time: '07:00'
   display_off_time: '22:00'
+  # Seconds a display woken during the off hours (a tap, the Remote) stays on
+  # before the schedule turns it off again. 0 leaves it on until the next
+  # scheduled switch. The Settings pages offer 0, 300, 1800 and 3600.
+  display_wake_timeout: 300
   # Wayland is the supported target; SDL2 is the normal pi3d path.
   use_glx: false
   use_sdl2: true

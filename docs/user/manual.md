@@ -855,13 +855,17 @@ Picframe can turn the display off at night and back on in the morning. Set
 `viewer.display_schedule_enabled` to `true` and choose `viewer.display_off_time`
 and `viewer.display_on_time` as local `HH:MM` times (defaults `22:00` and
 `07:00`). Periods that cross midnight work as expected, and equal times leave
-the display on. The controls are in Settings next to the display output.
+the display on. The controls are in Settings next to the display output, and
+on the frame's own Settings panel (gear icon in the dock).
 
 The schedule uses the same display power path as Remote, MQTT, and GPIO
 inputs: the display is blanked (see Display Sleep and Tap to Wake below) and
-playback pauses until the display is turned back on. It only acts at the
-scheduled times, so turning the display on at night from Remote keeps it on
-until the next scheduled off time. When the schedule is enabled, including at
+playback pauses until the display is turned back on. A display turned on
+during the off hours, by a tap on the screen or from Remote, goes back off
+after `viewer.display_wake_timeout` seconds (default 300; the Settings pages
+offer 5 minutes, 30 minutes, 1 hour, or disabled). With the timeout disabled
+(`0`) it stays on until the next scheduled off time, as the schedule otherwise
+only acts at the scheduled times. When the schedule is enabled, including at
 startup, the current scheduled state is applied once, so a frame started at
 night turns its display off. If the display does not change, for example
 because the screen was not ready yet at boot, the schedule tries again on its
@@ -983,8 +987,9 @@ itself: how often pictures change (`model.time_delay`, from a list of presets),
 whether to show photos, videos or both (`model.media_types`), picture fit
 (whole picture with blurred edges, fill and crop, or mat frame),
 the clock's 12- or 24-hour format, turning the screen off at night
-(`viewer.display_schedule_enabled`; the times are set on the web Settings page),
-photo uploads (`model.ingest_enabled`), and the web password. Changes apply straight away, through the same path as the
+(`viewer.display_schedule_enabled`, with its off and on times and how long a
+screen woken at night stays on), photo uploads (`model.ingest_enabled`), and
+the web password. Changes apply straight away, through the same path as the
 web Settings page.
 
 The web password is the same Basic Auth password the web Settings page edits,
