@@ -982,8 +982,9 @@ gear icon in the dock, on by default) changes a few settings from the frame
 itself: how often pictures change (`model.time_delay`, from a list of presets),
 whether to show photos, videos or both (`model.media_types`), picture fit
 (whole picture with blurred edges, fill and crop, or mat frame),
-the clock's 12- or 24-hour format, photo uploads (`model.ingest_enabled`), and
-the web password. Changes apply straight away, through the same path as the
+the clock's 12- or 24-hour format, turning the screen off at night
+(`viewer.display_schedule_enabled`; the times are set on the web Settings page),
+photo uploads (`model.ingest_enabled`), and the web password. Changes apply straight away, through the same path as the
 web Settings page.
 
 The web password is the same Basic Auth password the web Settings page edits,

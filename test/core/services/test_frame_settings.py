@@ -89,6 +89,9 @@ def test_snapshot_reports_current_values(settings: FrameSettings) -> None:
         "picture_fit": "blur",
         "media_types": "all",
         "media_types_choices": ["all", "images", "videos"],
+        "screen_schedule": False,
+        "screen_off_time": "22:00",
+        "screen_on_time": "07:00",
         "password_set": False,
         "protection": "none",
     }
@@ -122,6 +125,18 @@ def test_snapshot_reports_current_values(settings: FrameSettings) -> None:
             "images",
             {"model.media_types": "images"},
             {"model": {"media_types": "images"}},
+        ),
+        (
+            "screen_schedule",
+            True,
+            {"viewer.display_schedule_enabled": True},
+            {"viewer": {"display_schedule_enabled": True}},
+        ),
+        (
+            "screen_schedule",
+            False,
+            {"viewer.display_schedule_enabled": False},
+            {"viewer": {"display_schedule_enabled": False}},
         ),
     ],
 )
@@ -201,6 +216,9 @@ def test_picture_fit_names_the_current_combination(
         ("media_types", "photos"),
         ("media_types", "IMAGES"),
         ("media_types", None),
+        ("screen_schedule", "true"),
+        ("screen_schedule", 1),
+        ("screen_schedule", None),
         ("viewer.fit", True),
         ("http.password", "x"),
     ],
@@ -287,3 +305,19 @@ def test_snapshot_defaults_slide_time_to_sixty_seconds(
 ) -> None:
     settings = FrameSettings(MemoryConfig({}), auth_store, publisher)
     assert settings.snapshot()["slide_seconds"] == 60.0
+
+
+def test_snapshot_reports_the_screen_schedule_times(
+    settings: FrameSettings, config: MemoryConfig
+) -> None:
+    config.values.update(
+        {
+            "viewer.display_schedule_enabled": "true",
+            "viewer.display_off_time": "23:30",
+            "viewer.display_on_time": "06:15",
+        }
+    )
+    snapshot = settings.snapshot()
+    assert snapshot["screen_schedule"] is True
+    assert snapshot["screen_off_time"] == "23:30"
+    assert snapshot["screen_on_time"] == "06:15"

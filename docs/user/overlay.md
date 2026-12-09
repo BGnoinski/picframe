@@ -303,6 +303,9 @@ on the web Settings page:
   fit and blurred edges off). Any other mix set on the web page shows as
   Custom until you pick one. The picture on screen is redrawn with the new fit.
 - **Clock**: 12-hour or 24-hour (the clock widget's Hour format).
+- **Turn the screen off at night**: turns the display schedule
+  (`viewer.display_schedule_enabled`) on or off, and shows its off and on times
+  in the clock's format. The times themselves are set on the web Settings page.
 - **Photo uploads from phones**: turns `model.ingest_enabled` on or off. While
   on, the panel shows the upload page address and a QR code for it.
 - **Web password**: shows whether the web pages ask for a password. Set

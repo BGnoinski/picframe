@@ -102,6 +102,12 @@
       </div>
 
       <div class="pf-set__section">
+        <div class="pf-set__label">Turn the screen off at night</div>
+        <div class="pf-set__choices" id="scheduleChoices"></div>
+        <div class="pf-set__note" id="scheduleNote"></div>
+      </div>
+
+      <div class="pf-set__section">
         <div class="pf-set__label">Photo uploads from phones</div>
         <div class="pf-set__choices" id="uploadChoices"></div>
         <div class="pf-set__upload" id="upload" hidden>
@@ -303,6 +309,18 @@
         choices(container, [{ value: true, label: "On" }, { value: false, label: "Off" }], current, onPick);
       }
 
+      // "22:00" as the clock shows it: "10:00 PM" on a 12-hour clock.
+      function clockTime(hhmm) {
+        var match = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || ""));
+        if (!match) return String(hhmm || "");
+        var hour = Number(match[1]);
+        if (settings && settings.clock_format === "12h") {
+          var suffix = hour < 12 ? "AM" : "PM";
+          return ((hour % 12) || 12) + ":" + match[2] + " " + suffix;
+        }
+        return (hour < 10 ? "0" : "") + hour + ":" + match[2];
+      }
+
       function uploadUrl(host, port) {
         return "http://" + host + (port && port !== 80 ? ":" + port : "") + "/upload";
       }
@@ -408,6 +426,19 @@
         ], settings.clock_format, function (value, label) {
           change("clock_format", value, "Clock: " + label + ".");
         });
+
+        var offAt = clockTime(settings.screen_off_time);
+        var onAt = clockTime(settings.screen_on_time);
+        onOff(document.getElementById("scheduleChoices"), Boolean(settings.screen_schedule), function (value) {
+          change(
+            "screen_schedule",
+            value,
+            value ? "The screen turns off at " + offAt + " and back on at " + onAt + "." : "The screen stays on at night."
+          );
+        });
+        document.getElementById("scheduleNote").textContent =
+          "Off at " + offAt + ", back on at " + onAt + ". A tap turns it on early. " +
+          "Change the times on the web Settings page.";
 
         onOff(document.getElementById("uploadChoices"), Boolean(settings.uploads), function (value) {
           change("uploads", value, value ? "Photo uploads are on." : "Photo uploads are off.");

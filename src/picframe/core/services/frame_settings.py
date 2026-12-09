@@ -35,6 +35,7 @@ SETTING_CLOCK_FORMAT = "clock_format"
 SETTING_SLIDE_SECONDS = "slide_seconds"
 SETTING_PICTURE_FIT = "picture_fit"
 SETTING_MEDIA_TYPES = "media_types"
+SETTING_SCREEN_SCHEDULE = "screen_schedule"
 
 CLOCK_FORMATS = ("12h", "24h")
 # Time each picture stays on screen, offered as touch-friendly presets.
@@ -56,6 +57,9 @@ PICTURE_FITS: dict[str, dict[str, Any]] = {
 
 PASSWORD_MAX_LENGTH = 128
 _DEFAULT_TIME_DELAY = 60.0
+# The schedule times are set on the web Settings page; the panel shows them.
+_DEFAULT_SCREEN_ON_TIME = "07:00"
+_DEFAULT_SCREEN_OFF_TIME = "22:00"
 _MAT_OFF_WORDS = {"false", "no", "off"}
 
 
@@ -121,6 +125,15 @@ class FrameSettings:
             SETTING_PICTURE_FIT: self._picture_fit(),
             SETTING_MEDIA_TYPES: self.media_types(),
             "media_types_choices": list(SUPPORTED_MEDIA_TYPES),
+            SETTING_SCREEN_SCHEDULE: self._config.get_app_config_bool(
+                "viewer.display_schedule_enabled", False
+            ),
+            "screen_off_time": str(
+                self._config.get_app_config("viewer.display_off_time", _DEFAULT_SCREEN_OFF_TIME)
+            ),
+            "screen_on_time": str(
+                self._config.get_app_config("viewer.display_on_time", _DEFAULT_SCREEN_ON_TIME)
+            ),
             "password_set": auth.enabled and auth.password_set,
             "protection": auth.scope,
         }
@@ -198,6 +211,13 @@ class FrameSettings:
             if value not in SUPPORTED_MEDIA_TYPES:
                 raise FrameSettingsError("media_types must be all, images or videos.")
             return _ConfigChange({"model.media_types": value}, {"model": {"media_types": value}})
+        if setting == SETTING_SCREEN_SCHEDULE:
+            if not isinstance(value, bool):
+                raise FrameSettingsError("screen_schedule must be on or off.")
+            return _ConfigChange(
+                {"viewer.display_schedule_enabled": value},
+                {"viewer": {"display_schedule_enabled": value}},
+            )
         raise FrameSettingsError(f"Unknown setting: {setting!r}")
 
     def media_types(self) -> str:
