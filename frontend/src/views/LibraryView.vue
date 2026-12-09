@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import axios from 'axios'
 import {
+  ArrowDownTrayIcon,
   ArrowUturnLeftIcon,
   CheckCircleIcon,
   FilmIcon,
@@ -78,6 +79,10 @@ function thumbnailUrl(id: number, size: number): string {
 
 function fileUrl(id: number): string {
   return `${apiBase}/library/items/${id}/file`
+}
+
+function downloadUrl(id: number): string {
+  return `${fileUrl(id)}?download=true`
 }
 
 function binThumbnailUrl(name: string): string {
@@ -305,19 +310,20 @@ onMounted(() => {
         <template v-if="selecting">
           <button
             type="button"
+            class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+            @click="stopSelecting"
+          >
+            {{ t('library.cancel') }}
+          </button>
+          <span class="mx-1 h-6 w-px bg-gray-300 dark:bg-gray-600" aria-hidden="true"></span>
+          <button
+            type="button"
             class="inline-flex items-center rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-500 disabled:cursor-not-allowed disabled:opacity-50"
             :disabled="selected.size === 0"
             @click="askDelete([...selected])"
           >
             <TrashIcon class="mr-1.5 h-4 w-4" />
             {{ t('library.deleteSelected', { count: selected.size }) }}
-          </button>
-          <button
-            type="button"
-            class="rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
-            @click="stopSelecting"
-          >
-            {{ t('library.cancel') }}
           </button>
         </template>
         <button
@@ -491,6 +497,14 @@ onMounted(() => {
         </dl>
         <div class="flex flex-wrap gap-2">
           <a
+            :href="downloadUrl(detail.id)"
+            :download="detail.filename"
+            class="inline-flex items-center rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
+          >
+            <ArrowDownTrayIcon class="mr-1.5 h-4 w-4" />
+            {{ t('library.download') }}
+          </a>
+          <a
             :href="fileUrl(detail.id)"
             target="_blank"
             rel="noopener"
@@ -498,6 +512,9 @@ onMounted(() => {
           >
             {{ t('library.openOriginal') }}
           </a>
+        </div>
+        <!-- Delete sits apart from the other actions so it is not hit by mistake. -->
+        <div class="border-t border-gray-200 pt-4 dark:border-gray-700">
           <button
             type="button"
             class="inline-flex items-center rounded-md bg-red-600 px-3 py-2 text-sm font-semibold text-white hover:bg-red-500"
@@ -521,7 +538,7 @@ onMounted(() => {
         <div class="flex justify-end gap-2">
           <button
             type="button"
-            class="rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+            class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             :disabled="deleting"
             @click="confirmDeleteIds = []"
           >
@@ -550,7 +567,7 @@ onMounted(() => {
         <div class="flex justify-end gap-2">
           <button
             type="button"
-            class="rounded-md px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 dark:text-gray-200 dark:hover:bg-gray-700"
+            class="rounded-md border border-gray-300 px-3 py-2 text-sm font-medium text-gray-700 hover:bg-gray-100 disabled:opacity-50 dark:border-gray-600 dark:text-gray-200 dark:hover:bg-gray-700"
             :disabled="binBusy"
             @click="confirmEmptyBin = false"
           >

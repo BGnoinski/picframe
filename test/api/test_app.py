@@ -3492,6 +3492,19 @@ def test_library_file_supports_byte_ranges(tmp_path: Path) -> None:
     assert part.content == b"video"
 
 
+def test_library_file_download_is_an_attachment(tmp_path: Path) -> None:
+    library = _LibraryFixture(tmp_path)
+    media_id = library.add("clip.mp4", media_type="video")
+
+    plain = library.client.get(f"/api/library/items/{media_id}/file")
+    download = library.client.get(f"/api/library/items/{media_id}/file?download=true")
+
+    assert "content-disposition" not in plain.headers
+    assert download.status_code == 200
+    assert download.content == b"video-bytes"
+    assert download.headers["content-disposition"] == 'attachment; filename="clip.mp4"'
+
+
 def test_library_trash_and_restore_round_trip(tmp_path: Path) -> None:
     library = _LibraryFixture(tmp_path)
     media_id = library.add("a.jpg")

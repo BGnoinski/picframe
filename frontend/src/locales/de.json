@@ -211,6 +211,7 @@
     "loadFailed": "Die Medienliste konnte nicht geladen werden.",
     "loadMore": "Mehr anzeigen ({shown} von {total})",
     "empty": "Noch nichts hier. Fotos und Videos lassen sich auf der Upload-Seite hinzufuegen.",
+    "download": "Herunterladen",
     "openOriginal": "Original oeffnen",
     "restore": "Wiederherstellen",
     "restored": "Wiederhergestellt: {count}. In wenigen Sekunden wieder im Bilderrahmen.",

@@ -548,10 +548,11 @@ The **Media** page (`/library`) shows everything on the frame as a grid of
 thumbnails, newest first by date taken, with All / Photos / Videos tabs. Tap a
 photo or video to see a larger preview (videos play in the page) and its
 details: date taken, size, length, file size, camera, location, how many times
-the frame has shown it and when, and the folder it is in. **Open original**
-opens the full file in a new tab.
+the frame has shown it and when, and the folder it is in. **Download** saves
+the original file under its own name, and **Open original** opens it in a new
+tab.
 
-**Delete** in the details view, or **Select** followed by **Delete (N)** for
+**Delete**, set apart below the other buttons in the details view, or **Select** followed by **Delete (N)** for
 several at once, moves the files into the recycle bin after a confirmation.
 They stop showing straight away; if one of them is on screen, the frame moves
 on to the next item.

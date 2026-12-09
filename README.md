@@ -46,8 +46,8 @@ When I started 2019 my DIY project building a raspberry powered digital picture 
   - per-plugin position, size, opacity, and idle-fade layout
 - Media ingest (off by default)
   - upload photos and videos from a phone or computer browser on the Upload page
-  - browse everything on the frame on the Media page, see details, and delete
-    to a recycle bin that keeps files for 30 days
+  - browse everything on the frame on the Media page, see details, download
+    originals, and delete to a recycle bin that keeps files for 30 days
   - set the frame's time zone from Settings, or match the phone's in one tap
   - update the frame software from GitHub with one button (Settings > Updates),
     from a repository and branch you choose, with automatic rollback if the new

@@ -3162,11 +3162,25 @@ def create_app(
         "/api/library/items/{media_id}/file",
         tags=["Media library"],
         summary="Get the full media file",
-        description="Single HTTP byte ranges are supported for video playback.",
+        description=(
+            "Single HTTP byte ranges are supported for video playback. "
+            "With download=true the file is sent as an attachment under its own name."
+        ),
         responses={**NOT_FOUND_RESPONSE},
     )
-    def api_library_file(request: Request, media_id: int) -> Response:
-        return _stream_file_response(request, library_item_file(library_item_or_404(media_id)))
+    def api_library_file(
+        request: Request,
+        media_id: int,
+        download: bool = Query(False, description="Send the file as a download."),
+    ) -> Response:
+        file_path = library_item_file(library_item_or_404(media_id))
+        if download:
+            return FileResponse(
+                file_path,
+                media_type=_media_type_for_path(file_path),
+                filename=file_path.name,
+            )
+        return _stream_file_response(request, file_path)
 
     @app.post(
         "/api/library/trash",
