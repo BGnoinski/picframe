@@ -1,0 +1,1 @@
+import{I as e,K as t,Y as n,a as r}from"./index-CgORSYNa.js";var i={},a={class:`flex w-full flex-wrap items-center justify-end gap-2 sm:gap-3 xl:w-auto`};function o(r,i){return t(),e(`div`,a,[n(r.$slots,`default`)])}var s=r(i,[[`render`,o]]);export{s as t};
