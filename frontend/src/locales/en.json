@@ -191,7 +191,7 @@
   },
   "library": {
     "title": "Media",
-    "description": "Everything on the frame. Tap a photo or video for details, or select several to delete them.",
+    "description": "Everything on the frame. Tap a photo or video for details, or select several to download or delete them.",
     "tabs": {
       "all": "All",
       "photos": "Photos",
