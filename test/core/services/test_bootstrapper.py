@@ -132,8 +132,9 @@ def test_copy_overlay_plugins_copies_builtins(tmp_path: Path) -> None:
     for plugin_id in ("clock", "weather", "meta", "text", "wifi", "settings", "address"):
         assert (plugins_dest / plugin_id / "plugin.json").is_file(), plugin_id
         assert (plugins_dest / plugin_id / "index.html").is_file(), plugin_id
-    # Files shared by several plugins (the on-screen keyboard) sit next to them.
+    # Files shared by several plugins (keyboard, panel helpers) sit next to them.
     assert (plugins_dest / "_shared" / "keyboard.js").is_file()
+    assert (plugins_dest / "_shared" / "panel.js").is_file()
 
 
 def test_copy_overlay_plugins_overwrites_existing(tmp_path: Path) -> None:

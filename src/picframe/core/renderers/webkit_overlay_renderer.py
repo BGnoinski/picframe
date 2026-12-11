@@ -882,24 +882,45 @@ class WebKitOverlayRenderer(IOverlayController):
     def _address_info(self) -> dict[str, Any]:
         """The frame's web address and its QR code, for the address panel."""
         info: dict[str, Any] = {"url": None, "qr": None, "hostname": None}
-        if self._network_manager is None:
+        status = self._read_network_status()
+        url = self._frame_url(status, "/") if status is not None else None
+        if status is None or url is None:
             return info
-        try:
-            status = self._network_manager.status()
-        except Exception as exc:
-            logger.warning(f"WebKitOverlayRenderer: Could not read the network status: {exc}")
-            return info
-        if not status.connected or not status.ip_address:
-            return info
-        port = "" if self._ws_port == 80 else f":{self._ws_port}"
-        url = f"http://{status.ip_address}{port}/"
         info["url"] = url
         info["hostname"] = status.hostname
-        try:
-            info["qr"] = qr_matrix(url)
-        except Exception as exc:
-            logger.warning(f"WebKitOverlayRenderer: Could not build the address QR code: {exc}")
+        info["qr"] = self._qr_rows(url, "address")
         return info
+
+    def _read_network_status(self) -> NetworkStatus | None:
+        """Return the network status, or None without a network manager or on error."""
+        if self._network_manager is None:
+            return None
+        try:
+            return self._network_manager.status()
+        except Exception as exc:
+            logger.warning(f"WebKitOverlayRenderer: Could not read the network status: {exc}")
+            return None
+
+    def _frame_url(self, status: NetworkStatus, path: str) -> str | None:
+        """
+        Return ``http://<ip>[:port]<path>`` for the frame, or None while offline.
+
+        The IP address is used rather than the .local name because every
+        phone can open it, including older Android versions without mDNS.
+        """
+        if not status.connected or not status.ip_address:
+            return None
+        port = "" if self._ws_port == 80 else f":{self._ws_port}"
+        return f"http://{status.ip_address}{port}{path}"
+
+    @staticmethod
+    def _qr_rows(url: str, what: str) -> list[str] | None:
+        """Return the QR code rows ("1" dark, "0" light) for url, or None on error."""
+        try:
+            return qr_matrix(url)
+        except Exception as exc:
+            logger.warning(f"WebKitOverlayRenderer: Could not build the {what} QR code: {exc}")
+            return None
 
     def _start_network_request(self, event: NetworkRequestEvent) -> None:
         """Answer a Wi-Fi plugin request on a short-lived thread.
@@ -1071,14 +1092,8 @@ class WebKitOverlayRenderer(IOverlayController):
             "web_port": self._ws_port,
             "upload_qr": None,
         }
-        if self._network_manager is None:
-            return info
-        try:
-            status = self._network_manager.status()
-        except Exception as exc:
-            logger.warning(f"WebKitOverlayRenderer: Could not read the network status: {exc}")
-            return info
-        if status.connected:
+        status = self._read_network_status()
+        if status is not None and status.connected:
             info["hostname"] = status.hostname
             info["ip_address"] = status.ip_address
             info["upload_qr"] = self._upload_qr(status)
@@ -1086,23 +1101,14 @@ class WebKitOverlayRenderer(IOverlayController):
 
     def _upload_qr(self, status: NetworkStatus) -> list[str] | None:
         """
-        Build a QR code for the upload page, for the Wi-Fi plugin to draw.
-
-        The IP address is used rather than the .local name because every
-        phone can open it, including older Android versions without mDNS.
+        Build a QR code for the upload page, for the Wi-Fi and Settings panels.
 
         Returns:
             list[str] | None: QR code rows ("1" dark, "0" light), or None when
                               disconnected or the code cannot be built.
         """
-        if not status.connected or not status.ip_address:
-            return None
-        port = "" if self._ws_port == 80 else f":{self._ws_port}"
-        try:
-            return qr_matrix(f"http://{status.ip_address}{port}/upload")
-        except Exception as exc:
-            logger.warning(f"WebKitOverlayRenderer: Could not build the upload QR code: {exc}")
-            return None
+        url = self._frame_url(status, "/upload")
+        return self._qr_rows(url, "upload") if url is not None else None
 
     def _send_command(self, cmd: OverlayIpcMessage) -> None:
         """Send a command to the worker."""

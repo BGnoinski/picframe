@@ -292,8 +292,10 @@ def test_clock_plugin_analog_uses_flex_wrapper_not_fixed_size() -> None:
 
 def test_shared_plugin_files_are_not_listed_as_a_plugin() -> None:
     """The ``_shared`` directory holds files several plugins load (the
-    on-screen keyboard); it has no manifest, so it is never a dock plugin."""
+    on-screen keyboard and the panel helpers); it has no manifest, so it is
+    never a dock plugin."""
     assert (_BUILTIN_PLUGINS_DIR / "_shared" / "keyboard.js").is_file()
+    assert (_BUILTIN_PLUGINS_DIR / "_shared" / "panel.js").is_file()
     ids = {d.id for d in PluginLoader(_BUILTIN_PLUGINS_DIR).list_plugins()}
     assert "_shared" not in ids
 
@@ -304,6 +306,22 @@ def test_wifi_plugin_uses_the_shared_keyboard() -> None:
     assert "PicframeKeyboard.create(" in html
     # The keyboard lives in one place only.
     assert "qwertyuiop" not in html
+
+
+def test_panels_use_the_shared_panel_helpers() -> None:
+    """The QR drawing, request/answer matching and idle close live in
+    ``_shared/panel.js`` only; the panels load it and do not copy it."""
+    for plugin_id in ("wifi", "settings", "address"):
+        html = (_BUILTIN_PLUGINS_DIR / plugin_id / "index.html").read_text(encoding="utf-8")
+        assert '<script src="../_shared/panel.js"></script>' in html, plugin_id
+        assert "PicframePanel.drawQr(" in html, plugin_id
+        assert "QR_QUIET_ZONE" not in html and "quiet = 4" not in html, plugin_id
+    wifi = (_BUILTIN_PLUGINS_DIR / "wifi" / "index.html").read_text(encoding="utf-8")
+    assert 'type: "picframe:network"' in wifi
+    assert 'dataKey: "network"' in wifi
+    panel = (_BUILTIN_PLUGINS_DIR / "_shared" / "panel.js").read_text(encoding="utf-8")
+    assert 'type: "picframe:close"' in panel
+    assert "data.key !== options.dataKey" in panel
 
 
 def test_settings_plugin_is_an_interactive_persistent_panel() -> None:
@@ -319,8 +337,8 @@ def test_settings_plugin_html_uses_the_settings_channel_and_shared_keyboard() ->
     html = (_BUILTIN_PLUGINS_DIR / "settings" / "index.html").read_text(encoding="utf-8")
     assert '<script src="../_shared/keyboard.js"></script>' in html
     assert 'type: "picframe:settings"' in html
-    assert 'data.key === "settings"' in html
-    assert 'type: "picframe:close"' in html
+    assert 'dataKey: "settings"' in html
+    assert "PicframePanel.closePanel" in html
     # The page names settings; it never writes config keys itself.
     for key in (
         "ingest_enabled",

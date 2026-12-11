@@ -419,6 +419,26 @@ file URLs. The script defines `window.PicframeKeyboard.create(container,
 {maxLength, onChange})`, which returns `value()`, `setValue()` and `clear()`;
 `frontend/src/overlay/plugin-keyboard.test.ts` runs it in happy-dom.
 
+`panel.js` holds what the Wi-Fi, Settings and address panels have in common,
+as `window.PicframePanel`:
+
+- `drawQr(canvas, rows, maxSize)` draws the QR rows the renderer sends, with
+  the quiet zone. It returns false when there are no rows.
+- `createRequester({type, dataKey, idPrefix, timeoutMs})` returns a
+  `request(name, extra, callback)` that posts to the shell and matches each
+  `picframe:data` answer to its callback by request id. A request with no
+  answer in time gets an error result.
+- `createIdleClose(closingEl, {isBusy})` closes the panel after 60 s without
+  a touch or key press, with a countdown for the last 10 s, and never while
+  `isBusy()` is true.
+- `closePanel()` asks the shell to close the panel.
+- `renderUploadAddresses(container, hosts, port, addressClass)` writes the
+  "Upload photos at ..." lines.
+
+`frontend/src/overlay/plugin-panel.test.ts` covers it. On the Python side, the
+renderer builds every panel URL and QR code through `_frame_url` and
+`_qr_rows`.
+
 ## 9. Frontend overlay shell
 
 The overlay shell is a **second Vite multi-page build**

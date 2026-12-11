@@ -103,6 +103,7 @@
 
   <!-- The on-screen keyboard is shared with the Settings panel. -->
   <script src="../_shared/keyboard.js"></script>
+  <script src="../_shared/panel.js"></script>
   <script>
     (function () {
       "use strict";
@@ -111,17 +112,7 @@
       // plugin. Answers arrive as { type: "picframe:data", key: "network" }.
       var QR_SIZE = 220;
       var REQUEST_TIMEOUT_MS = 70000;
-      // The panel closes itself after this long without a touch or key press,
-      // so a panel left open does not cover the photos.
-      var IDLE_CLOSE_MS = 60000;
-      // A countdown shows for this last stretch so the close is not a surprise.
-      var CLOSE_WARNING_MS = 10000;
       var MAX_PASSWORD = 63;
-      // The shell replays the last cached answer into a freshly loaded panel,
-      // so ids carry a per-load prefix that a stale answer cannot match.
-      var idPrefix = "wifi-" + Date.now().toString(36) + "-";
-      var pending = {};
-      var nextId = 1;
       var networks = [];
       var current = null;
       var target = null;
@@ -146,113 +137,31 @@
       var connectBtn = document.getElementById("connect");
       var refreshBtn = document.getElementById("refresh");
 
-      function request(name, extra, callback) {
-        var id = idPrefix + (nextId++);
-        var timer = setTimeout(function () {
-          delete pending[id];
-          callback({ ok: false, error: "The frame did not answer. Try again." });
-        }, REQUEST_TIMEOUT_MS);
-        pending[id] = function (result) { clearTimeout(timer); callback(result); };
-        var message = { type: "picframe:network", request_id: id, request: name };
-        Object.keys(extra || {}).forEach(function (k) { message[k] = extra[k]; });
-        window.parent.postMessage(message, "*");
-      }
-
-      // Asks the overlay shell to close this panel (it only honors the request
-      // from this plugin).
-      function closePanel() {
-        window.parent.postMessage({ type: "picframe:close" }, "*");
-      }
-
-      var closingEl = document.getElementById("closing");
-      var idleTimer = null;
-      var countdownTimer = null;
-      var closeAt = 0;
-
-      function stopCountdown() {
-        clearInterval(countdownTimer);
-        countdownTimer = null;
-        closingEl.hidden = true;
-      }
-
-      function showCountdown() {
-        var left = closeAt - Date.now();
-        if (left <= 0) {
-          stopCountdown();
-          closePanel();
-          return;
-        }
-        closingEl.innerHTML = "";
-        closingEl.appendChild(document.createTextNode("Closing in " + Math.ceil(left / 1000) + "s"));
-        closingEl.appendChild(document.createElement("br"));
-        closingEl.appendChild(document.createTextNode("Tap to keep open"));
-        closingEl.hidden = false;
-      }
-
-      function armIdleClose() {
-        clearTimeout(idleTimer);
-        stopCountdown();
-        closeAt = Date.now() + IDLE_CLOSE_MS;
-        idleTimer = setTimeout(function () {
-          // Never close in the middle of a scan or a connection attempt.
-          if (busy) {
-            armIdleClose();
-            return;
-          }
-          showCountdown();
-          countdownTimer = setInterval(showCountdown, 250);
-        }, IDLE_CLOSE_MS - CLOSE_WARNING_MS);
-      }
+      var request = PicframePanel.createRequester({
+        type: "picframe:network",
+        dataKey: "network",
+        idPrefix: "wifi",
+        timeoutMs: REQUEST_TIMEOUT_MS
+      });
+      // Never close in the middle of a scan or a connection attempt.
+      var idleClose = PicframePanel.createIdleClose(document.getElementById("closing"), {
+        isBusy: function () { return busy; }
+      });
 
       function setStatus(text, tone) {
         statusEl.textContent = text;
         statusEl.className = "pf-wifi__status" + (tone ? " pf-wifi__status--" + tone : "");
       }
 
-      function uploadUrl(host, port) {
-        return "http://" + host + (port && port !== 80 ? ":" + port : "") + "/upload";
-      }
-
       function renderAddresses(status) {
         addressesEl.innerHTML = "";
         if (!status || !status.connected) return;
         var hosts = [status.hostname, status.ip_address].filter(Boolean);
-        hosts.forEach(function (host, index) {
-          var line = document.createElement("div");
-          line.appendChild(document.createTextNode(index === 0 ? "Upload photos at " : "or "));
-          var url = document.createElement("span");
-          url.className = "pf-wifi__address";
-          url.textContent = uploadUrl(host, status.web_port);
-          line.appendChild(url);
-          addressesEl.appendChild(line);
-        });
+        PicframePanel.renderUploadAddresses(addressesEl, hosts, status.web_port, "pf-wifi__address");
       }
 
-      // Draws the QR code rows sent by the frame ("1" dark, "0" light) with
-      // the white quiet zone phone cameras need around it.
       function renderQr(rows) {
-        if (!rows || !rows.length) {
-          qrEl.hidden = true;
-          return;
-        }
-        var quiet = 4;
-        var total = rows.length + quiet * 2;
-        var module = Math.max(1, Math.floor(QR_SIZE / total));
-        var size = module * total;
-        qrCanvas.width = size;
-        qrCanvas.height = size;
-        var context = qrCanvas.getContext("2d");
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, size, size);
-        context.fillStyle = "#000000";
-        rows.forEach(function (row, y) {
-          for (var x = 0; x < row.length; x++) {
-            if (row.charAt(x) === "1") {
-              context.fillRect((x + quiet) * module, (y + quiet) * module, module, module);
-            }
-          }
-        });
-        qrEl.hidden = false;
+        qrEl.hidden = !PicframePanel.drawQr(qrCanvas, rows, QR_SIZE);
       }
 
       function applyStatus(status) {
@@ -408,10 +317,7 @@
       revealBtn.addEventListener("click", function () { revealed = !revealed; renderPassword(); });
       connectBtn.addEventListener("click", connect);
       refreshBtn.addEventListener("click", refresh);
-      document.getElementById("close").addEventListener("click", closePanel);
-      // Any touch, click or key press inside the panel restarts the countdown.
-      document.addEventListener("pointerdown", armIdleClose, true);
-      document.addEventListener("keydown", armIdleClose, true);
+      document.getElementById("close").addEventListener("click", PicframePanel.closePanel);
       document.getElementById("cancel").addEventListener("click", function () {
         if (busy) return;
         keyboard.clear();
@@ -419,18 +325,7 @@
         showView(listView);
       });
 
-      window.addEventListener("message", function (event) {
-        var data = event.data || {};
-        if (data.type === "picframe:data" && data.key === "network" && data.value) {
-          var handler = pending[data.value.request_id];
-          if (handler) {
-            delete pending[data.value.request_id];
-            handler(data.value);
-          }
-        }
-      });
-
-      armIdleClose();
+      idleClose.arm();
       refresh();
     })();
   </script>

@@ -46,6 +46,7 @@
     <div id="hint" class="pf-address__hint">Scan to open the frame</div>
     <div id="url" class="pf-address__url"></div>
   </div>
+  <script src="../_shared/panel.js"></script>
   <script>
     (function () {
       var QR_SIZE = 190;
@@ -53,34 +54,10 @@
       var hintEl = document.getElementById("hint");
       var urlEl = document.getElementById("url");
 
-      // Draws the QR rows sent by the frame ("1" dark, "0" light) with the
-      // white quiet zone phone cameras need around a code.
-      function drawQr(rows) {
-        var quiet = 4;
-        var total = rows.length + quiet * 2;
-        var module = Math.max(1, Math.floor(QR_SIZE / total));
-        var size = module * total;
-        qrEl.width = size;
-        qrEl.height = size;
-        var context = qrEl.getContext ? qrEl.getContext("2d") : null;
-        if (!context) return;
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, size, size);
-        context.fillStyle = "#000000";
-        rows.forEach(function (row, y) {
-          for (var x = 0; x < row.length; x++) {
-            if (row.charAt(x) === "1") {
-              context.fillRect((x + quiet) * module, (y + quiet) * module, module, module);
-            }
-          }
-        });
-      }
-
       function render(address) {
         var info = address || {};
         var rows = Array.isArray(info.qr) ? info.qr : null;
-        if (info.url && rows && rows.length) {
-          drawQr(rows);
+        if (info.url && PicframePanel.drawQr(qrEl, rows, QR_SIZE)) {
           qrEl.classList.remove("pf-hidden");
           hintEl.textContent = "Scan to open the frame";
           urlEl.textContent = info.url.replace(/^http:\/\//, "").replace(/\/$/, "");

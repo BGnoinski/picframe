@@ -10,6 +10,7 @@ const pluginsDir = resolve(
 )
 const settingsHtml = readFileSync(resolve(pluginsDir, 'settings/index.html'), 'utf8')
 const keyboardJs = readFileSync(resolve(pluginsDir, '_shared/keyboard.js'), 'utf8')
+const panelJs = readFileSync(resolve(pluginsDir, '_shared/panel.js'), 'utf8')
 
 /**
  * The built-in touchscreen Settings panel. It asks the frame for a snapshot
@@ -41,6 +42,7 @@ function loadPlugin(): void {
       add(type, listener as EventListener, options as AddEventListenerOptions)
     })
   new Function(keyboardJs)()
+  new Function(panelJs)()
   new Function(inline)()
   spy.mockRestore()
 }

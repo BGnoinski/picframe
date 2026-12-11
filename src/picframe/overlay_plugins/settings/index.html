@@ -169,6 +169,7 @@
 
   <!-- The on-screen keyboard is shared with the Wi-Fi panel. -->
   <script src="../_shared/keyboard.js"></script>
+  <script src="../_shared/panel.js"></script>
   <script>
     (function () {
       "use strict";
@@ -179,10 +180,6 @@
       // only names them.
       var QR_SIZE = 200;
       var REQUEST_TIMEOUT_MS = 20000;
-      // Close after a minute without a touch, with a countdown for the last
-      // ten seconds, like the Wi-Fi panel.
-      var IDLE_CLOSE_MS = 60000;
-      var CLOSE_WARNING_MS = 10000;
       var MAX_PASSWORD = 64;
       var FIT_CHOICES = [
         { value: "blur", label: "Whole picture, blurred edges" },
@@ -198,11 +195,6 @@
         settings: "On. The web Settings page asks for it.",
         site: "On. The whole web page asks for it."
       };
-      // The shell replays the last cached answer into a freshly loaded panel,
-      // so ids carry a per-load prefix that a stale answer cannot match.
-      var idPrefix = "settings-" + Date.now().toString(36) + "-";
-      var pending = {};
-      var nextId = 1;
       var busy = false;
       var settings = null;
 
@@ -210,17 +202,15 @@
       var mainView = document.getElementById("mainView");
       var passwordView = document.getElementById("passwordView");
 
-      function request(name, extra, callback) {
-        var id = idPrefix + (nextId++);
-        var timer = setTimeout(function () {
-          delete pending[id];
-          callback({ ok: false, error: "The frame did not answer. Try again." });
-        }, REQUEST_TIMEOUT_MS);
-        pending[id] = function (result) { clearTimeout(timer); callback(result); };
-        var message = { type: "picframe:settings", request_id: id, request: name };
-        Object.keys(extra || {}).forEach(function (k) { message[k] = extra[k]; });
-        window.parent.postMessage(message, "*");
-      }
+      var request = PicframePanel.createRequester({
+        type: "picframe:settings",
+        dataKey: "settings",
+        idPrefix: "settings",
+        timeoutMs: REQUEST_TIMEOUT_MS
+      });
+      var idleClose = PicframePanel.createIdleClose(document.getElementById("closing"), {
+        isBusy: function () { return busy; }
+      });
 
       function setStatus(text, tone) {
         statusEl.textContent = text;
@@ -249,51 +239,6 @@
 
       function change(setting, value, doneText) {
         send("set", { setting: setting, value: value }, doneText);
-      }
-
-      // --- Idle close with countdown (same behaviour as the Wi-Fi panel) ---
-
-      function closePanel() {
-        window.parent.postMessage({ type: "picframe:close" }, "*");
-      }
-
-      var closingEl = document.getElementById("closing");
-      var idleTimer = null;
-      var countdownTimer = null;
-      var closeAt = 0;
-
-      function stopCountdown() {
-        clearInterval(countdownTimer);
-        countdownTimer = null;
-        closingEl.hidden = true;
-      }
-
-      function showCountdown() {
-        var left = closeAt - Date.now();
-        if (left <= 0) {
-          stopCountdown();
-          closePanel();
-          return;
-        }
-        closingEl.innerHTML = "";
-        closingEl.appendChild(document.createTextNode("Closing in " + Math.ceil(left / 1000) + "s"));
-        closingEl.appendChild(document.createElement("br"));
-        closingEl.appendChild(document.createTextNode("Tap to keep open"));
-        closingEl.hidden = false;
-      }
-
-      function armIdleClose() {
-        clearTimeout(idleTimer);
-        stopCountdown();
-        closeAt = Date.now() + IDLE_CLOSE_MS;
-        idleTimer = setTimeout(function () {
-          if (busy) {
-            armIdleClose();
-            return;
-          }
-          showCountdown();
-          countdownTimer = setInterval(showCountdown, 250);
-        }, IDLE_CLOSE_MS - CLOSE_WARNING_MS);
       }
 
       // --- Main view ---
@@ -460,39 +405,6 @@
         });
       }
 
-      function uploadUrl(host, port) {
-        return "http://" + host + (port && port !== 80 ? ":" + port : "") + "/upload";
-      }
-
-      // Draws the QR code rows sent by the frame ("1" dark, "0" light) with
-      // the white quiet zone phone cameras need around it.
-      function renderQr(rows) {
-        var qrEl = document.getElementById("qr");
-        if (!rows || !rows.length) {
-          qrEl.hidden = true;
-          return;
-        }
-        var canvas = document.getElementById("qrCanvas");
-        var quiet = 4;
-        var total = rows.length + quiet * 2;
-        var module = Math.max(1, Math.floor(QR_SIZE / total));
-        var size = module * total;
-        canvas.width = size;
-        canvas.height = size;
-        var context = canvas.getContext("2d");
-        context.fillStyle = "#ffffff";
-        context.fillRect(0, 0, size, size);
-        context.fillStyle = "#000000";
-        rows.forEach(function (row, y) {
-          for (var x = 0; x < row.length; x++) {
-            if (row.charAt(x) === "1") {
-              context.fillRect((x + quiet) * module, (y + quiet) * module, module, module);
-            }
-          }
-        });
-        qrEl.hidden = false;
-      }
-
       function renderUpload() {
         var uploadEl = document.getElementById("upload");
         var addressesEl = document.getElementById("addresses");
@@ -504,16 +416,10 @@
         if (!hosts.length) {
           addressesEl.textContent = "Connect the frame to Wi-Fi to upload from a phone.";
         }
-        hosts.forEach(function (host, index) {
-          var line = document.createElement("div");
-          line.appendChild(document.createTextNode(index === 0 ? "Upload photos at " : "or "));
-          var url = document.createElement("span");
-          url.className = "pf-set__address";
-          url.textContent = uploadUrl(host, info.web_port);
-          line.appendChild(url);
-          addressesEl.appendChild(line);
-        });
-        renderQr(info.upload_qr);
+        PicframePanel.renderUploadAddresses(addressesEl, hosts, info.web_port, "pf-set__address");
+        document.getElementById("qr").hidden = !PicframePanel.drawQr(
+          document.getElementById("qrCanvas"), info.upload_qr, QR_SIZE
+        );
       }
 
       function renderPasswordSection() {
@@ -681,28 +587,13 @@
           document.getElementById("clearConfirm").hidden = true;
         });
       });
-      document.getElementById("close").addEventListener("click", closePanel);
+      document.getElementById("close").addEventListener("click", PicframePanel.closePanel);
       document.getElementById("scheduleSaveBtn").addEventListener("click", saveTimes);
       document.getElementById("scheduleCancel").addEventListener("click", function () {
         timeDraft = null;
         render();
       });
-      // Any touch, click or key press inside the panel restarts the countdown.
-      document.addEventListener("pointerdown", armIdleClose, true);
-      document.addEventListener("keydown", armIdleClose, true);
-
-      window.addEventListener("message", function (event) {
-        var data = event.data || {};
-        if (data.type === "picframe:data" && data.key === "settings" && data.value) {
-          var handler = pending[data.value.request_id];
-          if (handler) {
-            delete pending[data.value.request_id];
-            handler(data.value);
-          }
-        }
-      });
-
-      armIdleClose();
+      idleClose.arm();
       busy = true;
       request("status", null, function (result) {
         busy = false;

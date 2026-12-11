@@ -4,13 +4,12 @@ import { fileURLToPath } from 'node:url'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 // Read from disk: the plugin lives outside the frontend root (see textPlugin.test.ts).
-const addressHtml = readFileSync(
-  resolve(
-    dirname(fileURLToPath(import.meta.url)),
-    '../../../src/picframe/overlay_plugins/address/index.html'
-  ),
-  'utf8'
+const pluginsDir = resolve(
+  dirname(fileURLToPath(import.meta.url)),
+  '../../../src/picframe/overlay_plugins'
 )
+const addressHtml = readFileSync(resolve(pluginsDir, 'address/index.html'), 'utf8')
+const panelJs = readFileSync(resolve(pluginsDir, '_shared/panel.js'), 'utf8')
 
 /**
  * The built-in web address panel shows the frame's URL as a QR code. The
@@ -22,7 +21,10 @@ let listeners: EventListener[] = []
 
 function loadPlugin(): void {
   const doc = new DOMParser().parseFromString(addressHtml, 'text/html')
-  const script = doc.querySelector('script')?.textContent ?? ''
+  const script = Array.from(doc.querySelectorAll('script'))
+    .map(s => s.textContent ?? '')
+    .filter(text => text.trim().length > 0)
+    .pop()!
   doc.querySelectorAll('script').forEach(s => s.remove())
   document.body.innerHTML = doc.body.innerHTML
   const add = window.addEventListener.bind(window)
@@ -32,6 +34,7 @@ function loadPlugin(): void {
       if (type === 'message') listeners.push(listener as EventListener)
       add(type, listener as EventListener, options as AddEventListenerOptions)
     })
+  new Function(panelJs)()
   new Function(script)()
   spy.mockRestore()
 }
